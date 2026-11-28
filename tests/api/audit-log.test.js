@@ -63,8 +63,7 @@ describe('sponsor audit log report', () => {
     expect(response.body.entries).toEqual([{ ...entries[0], driverId: 1 }]);
     const [query, params] = db.execute.mock.calls.find(([sql]) => sql.includes('FROM driver_applications a'));
     expect(query).toContain("SELECT 'driver_application' AS category, a.decided_at AS occurred_at, a.sponsor_id");
-    expect(query).toContain('NULL AS points, NULL AS reason');
-    expect(query).not.toContain('decision_reason');
+    expect(query).toContain('NULL AS points, a.decision_reason AS reason');
     expect(query).toContain('FROM driver_applications a');
     expect(query).not.toContain("WHERE e.category IN ('driver_application'");
     expect(query).toContain("events.category = 'driver_application' AND events.sponsor_id = ?");
@@ -90,6 +89,57 @@ describe('sponsor audit log report', () => {
 
     await agent.get('/api/reports/audit-log?startDate=2026-10-01&endDate=2026-10-31&category=all')
       .expect(400, { message: 'Choose a valid audit log category.' });
+  });
+
+  it('lets admins filter events to one sponsor', async () => {
+    const agent = await signIn(app, users.admin);
+    mockQueries([
+      roleLookup,
+      ['FROM driver_applications a', entries],
+    ]);
+
+    await agent
+      .get('/api/reports/audit-log?startDate=2026-10-01&endDate=2026-10-31&category=login_attempt&sponsorId=10')
+      .expect(200);
+    const [query, params] = db.execute.mock.calls.find(([sql]) => sql.includes('FROM driver_applications a'));
+    expect(query).toContain('events.sponsor_id = ?');
+    expect(query).toContain('a.sponsor_id = ? AND a.status = \'approved\'');
+    expect(params).toEqual(['2026-10-01', '2026-10-31', 'login_attempt', 10, 10]);
+  });
+
+  it('validates the admin sponsor filter', async () => {
+    const agent = await signIn(app, users.admin);
+    mockQueries([roleLookup]);
+    await agent
+      .get('/api/reports/audit-log?startDate=2026-10-01&endDate=2026-10-31&category=login_attempt&sponsorId=invalid')
+      .expect(400, { message: 'Choose a valid sponsor.' });
+  });
+
+  it('includes failed attempts for unknown usernames in the all-sponsors report', async () => {
+    const agent = await signIn(app, users.admin);
+    mockQueries([
+      roleLookup,
+      ['FROM driver_applications a', [{
+        category: 'login_attempt',
+        date: '2026-10-12 10:30:00',
+        driverId: null,
+        userName: 'unknown@example.com',
+        username: 'unknown@example.com',
+        success: 0,
+      }]],
+    ]);
+
+    const response = await agent
+      .get('/api/reports/audit-log?startDate=2026-10-01&endDate=2026-10-31&category=login_attempt')
+      .expect(200);
+    const [query] = db.execute.mock.calls.find(([sql]) => sql.includes('FROM driver_applications a'));
+    expect(query).toContain('LEFT JOIN users driver');
+    expect(response.body.entries[0]).toMatchObject({
+      driverId: null,
+      userName: 'unknown@example.com',
+      username: 'unknown@example.com',
+      success: false,
+    });
   });
 
   it('returns the acting sponsor user in the point-change sponsor field', async () => {

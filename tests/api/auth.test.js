@@ -54,7 +54,7 @@ describe('POST /api/auth/login', () => {
     await request(app).post('/api/auth/login').send({ email: users.driver.email, password: 'wrong-password' }).expect(401);
     const [query, params] = db.execute.mock.calls.find(([sql]) => sql.includes('INSERT INTO audit_events'));
     expect(query).toContain("'login_attempt'");
-    expect(params).toEqual([users.driver.user_id, users.driver.email, false]);
+    expect(params).toEqual([null, users.driver.user_id, users.driver.email, false]);
   });
 
   it('rejects an unknown email', async () => {
@@ -132,17 +132,17 @@ describe('sessions', () => {
   it('records a self-service password change', async () => {
     const agent = await signIn(app, users.driver);
     mockQueries([
-      ['SELECT password_hash FROM users WHERE user_id = ?', [{ password_hash: PASSWORD_HASH }]],
+      ['SELECT password_hash, sponsor_id FROM users WHERE user_id = ?', [{ password_hash: PASSWORD_HASH, sponsor_id: null }]],
       ['UPDATE users SET password_hash', { affectedRows: 1 }],
-      ["VALUES ('password_change', ?, 'self-service')", { insertId: 1 }],
+      ["VALUES ('password_change', ?, ?, 'self-service')", { insertId: 1 }],
     ]);
 
     await agent.post('/api/auth/change-password')
       .send({ currentPassword: PASSWORD, newPassword: 'a-new-password' })
       .expect(200);
     expect(db.execute).toHaveBeenCalledWith(
-      expect.stringContaining("VALUES ('password_change', ?, 'self-service')"),
-      [users.driver.user_id],
+      expect.stringContaining("VALUES ('password_change', ?, ?, 'self-service')"),
+      [null, users.driver.user_id],
     );
   });
 });

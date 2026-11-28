@@ -46,11 +46,13 @@ const columnsByCategory = {
     { label: 'Date', value: (entry) => formatDate(entry.date) },
     { label: 'Sponsor', value: (entry) => entry.sponsorName || '—' },
     { label: 'Driver', value: (entry) => entry.driverName || '—' },
-    { label: 'Status', value: (entry) => entry.status || '—' },
+    { label: 'Status', value: (entry) => (entry.status === 'approved' ? 'Accepted' : entry.status === 'rejected' ? 'Rejected' : entry.status || '—') },
+    { label: 'Reason', value: (entry) => entry.reason || '—' },
   ],
   point_change: [
     { label: 'Date', value: (entry) => formatDate(entry.date) },
-    { label: 'Sponsor user', value: (entry) => entry.sponsorUserName || '—' },
+    { label: 'Sponsor', value: (entry) => entry.sponsorName || '—' },
+    { label: 'Changed by', value: (entry) => entry.sponsorUserName || '—' },
     { label: 'Driver', value: (entry) => entry.driverName || '—' },
     {
       label: 'Points',
@@ -60,7 +62,7 @@ const columnsByCategory = {
   ],
   password_change: [
     { label: 'Date', value: (entry) => formatDate(entry.date) },
-    { label: 'User', value: (entry) => entry.driverName || '—' },
+    { label: 'User', value: (entry) => entry.userName || entry.driverName || '—' },
     { label: 'Type of change', value: (entry) => entry.changeType || '—' },
   ],
   login_attempt: [
@@ -70,13 +72,36 @@ const columnsByCategory = {
   ],
 };
 
-export default function AuditLogReport() {
+export default function AuditLogReport({ isAdmin = false }) {
   const initialRange = useMemo(defaultDateRange, []);
-  const [filters, setFilters] = useState({ ...initialRange, category: 'driver_application' });
-  const [reportFilters, setReportFilters] = useState({ ...initialRange, category: 'driver_application' });
+  const [filters, setFilters] = useState({
+    ...initialRange, category: 'driver_application', ...(isAdmin ? { sponsorId: 'all' } : {}),
+  });
+  const [reportFilters, setReportFilters] = useState({
+    ...initialRange, category: 'driver_application', ...(isAdmin ? { sponsorId: 'all' } : {}),
+  });
+  const [sponsors, setSponsors] = useState([]);
+  const [optionsLoading, setOptionsLoading] = useState(isAdmin);
+  const [optionsError, setOptionsError] = useState('');
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let active = true;
+    fetch('/api/admin/reports/sales/options', { credentials: 'include' })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Unable to load sponsors.');
+        if (!Array.isArray(data.sponsors)) throw new Error('The sponsor list response was invalid.');
+        return data.sponsors;
+      })
+      .then((rows) => { if (active) setSponsors(rows); })
+      .catch((requestError) => { if (active) setOptionsError(requestError.message); })
+      .finally(() => { if (active) setOptionsLoading(false); });
+    return () => { active = false; };
+  }, [isAdmin]);
 
   useEffect(() => {
     let active = true;
@@ -152,6 +177,22 @@ export default function AuditLogReport() {
             ))}
           </select>
         </label>
+        {isAdmin && (
+          <label>
+            Sponsor
+            <select
+              aria-label="Audit log sponsor"
+              value={filters.sponsorId}
+              onChange={(event) => updateFilter('sponsorId', event.target.value)}
+              disabled={optionsLoading || Boolean(optionsError)}
+            >
+              <option value="all">All sponsors</option>
+              {sponsors.map((sponsor) => (
+                <option key={sponsor.id} value={sponsor.id}>{sponsor.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           From
           <input
@@ -172,11 +213,12 @@ export default function AuditLogReport() {
             required
           />
         </label>
-        <button type="submit" disabled={loading || !filters.startDate || !filters.endDate}>
+        <button type="submit" disabled={loading || optionsLoading || !filters.startDate || !filters.endDate}>
           {loading ? 'Updating...' : 'View audit log'}
         </button>
       </form>
 
+      {optionsError && <p className="reports-message reports-message--error" role="alert">{optionsError}</p>}
       {error && <p className="reports-message reports-message--error" role="alert">{error}</p>}
 
       <div className="reports-results__heading">

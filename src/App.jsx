@@ -61,7 +61,7 @@ export default function App() {
   const [driverNotifications, setDriverNotifications] = useState([]);
   const [restockNotifications, setRestockNotifications] = useState([]);
   const [previewRole, setPreviewRole] = useState(null);
-  const [selectedReport, setSelectedReport] = useState('audit-log');
+  const [selectedReport, setSelectedReport] = useState('sales');
   const [currentPage, setCurrentPage] = useState(() => {
     const pathname = window.location.pathname;
     if (pathname === '/about') return 'about';
@@ -73,7 +73,7 @@ export default function App() {
     if (pathname === '/application') return 'application';
     if (pathname === '/admin') return 'admin';
     if (pathname === '/admin/drivers') return 'drivers';
-    if (pathname === '/admin/reports') return 'admin-reports';
+    if (pathname === '/admin/reports') return 'reports';
     if (pathname === '/sponsor/applications') return 'sponsor-applications';
     if (pathname === '/sponsor/drivers') return 'sponsor-drivers';
     if (pathname === '/sponsor/catalog') return 'sponsor-catalog';
@@ -101,7 +101,6 @@ export default function App() {
       application: '/application',
       admin: '/admin',
       drivers: '/admin/drivers',
-      'admin-reports': '/admin/reports',
       'sponsor-applications': '/sponsor/applications',
       'sponsor-drivers': '/sponsor/drivers',
       'sponsor-catalog': '/sponsor/catalog',
@@ -291,11 +290,24 @@ export default function App() {
     }
   };
   const isAdmin = user.role === 'admin';
-  const adminPages = ['admin', 'drivers', 'admin-reports', 'user-log'];
+  const adminPages = ['admin', 'drivers', 'user-log'];
   const isSponsor = user.role === 'sponsor';
   const sponsorPages = ['sponsor-applications', 'sponsor-drivers', 'sponsor-catalog', 'sponsor-orders'];
   const isPreview = Boolean(previewRole);
   const viewRole = previewRole || user.role;
+  const reportOptions = viewRole === 'admin'
+    ? [
+      { value: 'sales', label: 'Sales Reports' },
+      { value: 'sponsor-billing', label: 'Sponsor Invoice' },
+      { value: 'audit-log', label: 'Audit Log' },
+    ]
+    : [
+      { value: 'audit-log', label: 'Audit Log' },
+      { value: 'sponsor-points', label: 'Driver Point Report' },
+    ];
+  const activeReport = reportOptions.some((option) => option.value === selectedReport)
+    ? selectedReport
+    : reportOptions[0].value;
   const visiblePage = isPreview
     ? previewRole === 'sponsor' && currentPage === 'dashboard' ? 'sponsor-applications' : currentPage
     : (!isAdmin && adminPages.includes(currentPage)) || (!isSponsor && sponsorPages.includes(currentPage))
@@ -353,15 +365,6 @@ export default function App() {
         />
       ) : visiblePage === 'drivers' ? (
         <AdminDriversPage />
-      ) : visiblePage === 'admin-reports' ? (
-        <main className="reports-page">
-          <header className="reports-page__intro">
-            <p className="reports-page__eyebrow">Administration</p>
-            <h1>Admin Reports</h1>
-            <p>Review catalog order sales across sponsors and drivers, with flexible date ranges and exportable results.</p>
-          </header>
-          <AdminSalesReportsPage />
-        </main>
       ) : visiblePage === 'sponsor-applications' ? (
         <SponsorApplicationsPage user={previewUser} onPendingCountChange={handlePendingCountChange} preview={isPreview} />
       ) : visiblePage === 'sponsor-drivers' ? (
@@ -379,26 +382,30 @@ export default function App() {
       ) : visiblePage === 'reports' ? (
         <main className="reports-page">
           <header className="reports-page__intro">
-            <p className="reports-page__eyebrow">Insights &amp; reporting</p>
-            <h1>Reports that keep every point in view.</h1>
-            <p>Explore driver activity, understand every balance change, and export a report when you need to share it.</p>
+            <p className="reports-page__eyebrow">{viewRole === 'admin' ? 'Administration' : 'Insights & reporting'}</p>
+            <h1>Reports</h1>
+            <p>{viewRole === 'admin'
+              ? 'Review sales, sponsor invoices, and audit events across the program.'
+              : 'Explore driver activity, understand every balance change, and export a report when you need to share it.'}</p>
           </header>
           <div className="reports-selection">
             <label htmlFor="report-selection">Choose a report</label>
             <select
               id="report-selection"
-              value={selectedReport}
+              value={activeReport}
               onChange={(event) => setSelectedReport(event.target.value)}
             >
-              <option value="audit-log">Audit Log</option>
-              <option value="sponsor-points">Driver Point Report</option>
-              {viewRole === 'admin' && <option value="sponsor-billing">Sponsor Billing</option>}
+              {reportOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
             </select>
           </div>
-          {selectedReport === 'audit-log'
-            ? <AuditLogReport />
-            : selectedReport === 'sponsor-billing' && viewRole === 'admin'
+          {activeReport === 'sales' && viewRole === 'admin'
+            ? <AdminSalesReportsPage />
+            : activeReport === 'sponsor-billing' && viewRole === 'admin'
               ? <SponsorBillingReport />
+              : activeReport === 'audit-log'
+                ? <AuditLogReport isAdmin={viewRole === 'admin'} />
               : <SponsorReportsPage user={previewUser} />}
         </main>
       ) : visiblePage === 'sponsors' ? (

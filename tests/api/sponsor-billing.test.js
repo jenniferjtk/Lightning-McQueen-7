@@ -12,7 +12,7 @@ beforeEach(() => {
 
 const URL = '/api/admin/reports/sponsor-billing?startDate=2026-11-01&endDate=2026-11-30';
 const row = (order_id, sponsor_id, sponsor_name, unit_price, point_cost, extra = {}) => ({
-  order_id, sponsor_id, sponsor_name, unit_price, point_cost, status: 'pending', created_at: '2026-11-10T15:00:00.000Z',
+  order_id, sponsor_id, sponsor_name, unit_price, point_cost, driver_id: 1, status: 'pending', created_at: '2026-11-10T15:00:00.000Z',
   product_title: `Item ${order_id}`, driver_first_name: 'Dana', driver_last_name: 'Driver', driver_email: 'dana@test.com', ...extra,
 });
 
@@ -56,7 +56,7 @@ describe('GET /api/admin/reports/sponsor-billing', () => {
     expect(res.body.totals).toEqual({ orderCount: 3, pointsRedeemed: 6430, amountDue: 64.3 });
     expect(res.body.purchases[1]).toEqual({
       orderId: 2, createdAt: '2026-11-10T15:00:00.000Z', status: 'delivered', sponsorId: 10, sponsorName: 'Acme Freight',
-      driverName: 'dana@test.com', productTitle: 'Item 2', unitPrice: 0.2, pointCost: 20,
+      driverId: 1, driverName: 'dana@test.com', productTitle: 'Item 2', unitPrice: 0.2, pointCost: 20,
     });
   });
 

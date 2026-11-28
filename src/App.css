@@ -956,6 +956,9 @@ body {
 .billing-report__actions { align-items: end; display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .billing-report__filter { color: var(--color-slate); display: grid; font-size: 0.82rem; font-weight: 700; gap: 0.35rem; }
 .billing-report__filter select { background: #fff; border: 1px solid #cbd2d8; border-radius: 4px; color: var(--color-ink); font: inherit; min-height: 2.35rem; padding: 0.4rem 0.6rem; }
+.sponsor-invoice { margin-top: 1.4rem; }
+.sponsor-invoice h4 { color: var(--color-asphalt); font-size: 1rem; margin: 0; padding: 0.85rem 0.65rem; }
+.sponsor-invoice tfoot th, .sponsor-invoice tfoot td { background: #fff8eb; border-top: 2px solid #f0dfc0; color: var(--color-asphalt); text-align: left; }
 .reports-panel .reports-results__heading + .reports-empty, .reports-panel .reports-table-wrap + .reports-results__heading { margin-top: 1.5rem; }
 .reports-table-wrap { overflow-x: auto; }
 .reports-table { border-collapse: collapse; min-width: 820px; width: 100%; }

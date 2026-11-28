@@ -102,11 +102,11 @@ describe('sponsor decisions', () => {
       .send({ decision: 'approved', reason: 'Strong safety record' })
       .expect(200);
 
-    expect(res.body).toEqual({ application_id: 5, status: 'approved' });
+    expect(res.body).toEqual({ application_id: 5, status: 'approved', decision_reason: 'Strong safety record' });
     expect(db.execute).toHaveBeenCalledWith(expect.stringContaining("'application_approved'"), [users.driver.user_id, 10]);
     const [query, params] = db.execute.mock.calls.find(([sql]) => sql.includes('UPDATE driver_applications'));
     expect(query).toContain('decided_at = NOW()');
-    expect(query).not.toContain('decision_reason');
-    expect(params).toEqual(['approved', '5']);
+    expect(query).toContain('decision_reason = ?');
+    expect(params).toEqual(['approved', 'Strong safety record', '5']);
   });
 });

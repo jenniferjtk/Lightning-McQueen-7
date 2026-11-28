@@ -344,9 +344,9 @@ app.post('/api/auth/login', async (req, res) => {
     const user = rows[0];
     const succeeded = Boolean(user && await bcrypt.compare(password, user.password_hash));
     await pool.execute(
-      `INSERT INTO audit_events (category, affected_user_id, username, success)
-       VALUES ('login_attempt', ?, ?, ?)`,
-      [user?.user_id ?? null, username, succeeded],
+      `INSERT INTO audit_events (category, sponsor_id, affected_user_id, username, success)
+       VALUES ('login_attempt', ?, ?, ?, ?)`,
+      [user?.sponsor_id ?? null, user?.user_id ?? null, username, succeeded],
     );
     if (!succeeded) {
       return res.status(401).json({ message: 'Invalid email or password.' });
@@ -383,7 +383,7 @@ app.post('/api/auth/change-password', async (req, res) => {
   }
 
   try {
-    const [rows] = await pool.execute('SELECT password_hash FROM users WHERE user_id = ?', [req.session.userId]);
+    const [rows] = await pool.execute('SELECT password_hash, sponsor_id FROM users WHERE user_id = ?', [req.session.userId]);
     if (!rows[0]) return res.status(401).json({ message: 'Your account could not be found. Please sign in again.' });
     if (!(await bcrypt.compare(currentPassword, rows[0].password_hash))) {
       return res.status(400).json({ message: 'Current password is incorrect.' });
@@ -395,9 +395,9 @@ app.post('/api/auth/change-password', async (req, res) => {
       await connection.beginTransaction();
       await connection.execute('UPDATE users SET password_hash = ? WHERE user_id = ?', [passwordHash, req.session.userId]);
       await connection.execute(
-        `INSERT INTO audit_events (category, affected_user_id, change_type)
-         VALUES ('password_change', ?, 'self-service')`,
-        [req.session.userId],
+        `INSERT INTO audit_events (category, sponsor_id, affected_user_id, change_type)
+         VALUES ('password_change', ?, ?, 'self-service')`,
+        [rows[0].sponsor_id ?? null, req.session.userId],
       );
       await connection.commit();
     } catch (error) {
@@ -1359,8 +1359,15 @@ app.patch('/api/applications/:applicationId/withdraw', requireRole('driver'), as
 
 app.patch('/api/applications/:applicationId/decide', requireRole('sponsor'), async (req, res) => {
   const { decision } = req.body || {};
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
   if (!['approved', 'rejected'].includes(decision)) {
     return res.status(400).json({ message: 'Decision must be "approved" or "rejected".' });
+  }
+  if (req.body?.reason !== undefined && typeof req.body.reason !== 'string') {
+    return res.status(400).json({ message: 'Decision reason must be text.' });
+  }
+  if (reason.length > 500) {
+    return res.status(400).json({ message: 'Decision reasons must be 500 characters or fewer.' });
   }
 
   try {
@@ -1379,8 +1386,8 @@ app.patch('/api/applications/:applicationId/decide', requireRole('sponsor'), asy
     // status = 'pending' in the WHERE guards against a withdraw or second
     // decision landing between the SELECT above and this UPDATE.
     const [result] = await pool.execute(
-      "UPDATE driver_applications SET status = ?, decided_at = NOW() WHERE application_id = ? AND status = 'pending'",
-      [decision, req.params.applicationId],
+      "UPDATE driver_applications SET status = ?, decision_reason = ?, decided_at = NOW() WHERE application_id = ? AND status = 'pending'",
+      [decision, reason || null, req.params.applicationId],
     );
     if (result.affectedRows === 0) return res.status(409).json({ message: 'Application is no longer pending.' });
     if (decision === 'approved') {
@@ -1390,7 +1397,11 @@ app.patch('/api/applications/:applicationId/decide', requireRole('sponsor'), asy
         [rows[0].driver_user_id, rows[0].sponsor_id],
       );
     }
-    return res.json({ application_id: Number(req.params.applicationId), status: decision });
+    return res.json({
+      application_id: Number(req.params.applicationId),
+      status: decision,
+      decision_reason: reason || null,
+    });
   } catch (error) {
     console.error('Application decision failed:', error.message);
     return res.status(500).json({ message: 'Unable to save your decision.' });
@@ -1819,6 +1830,7 @@ app.get('/api/admin/reports/sponsor-billing', requireAdmin, async (req, res) => 
   try {
     const [rows] = await pool.execute(
       `SELECT o.order_id, o.created_at, o.status, o.sponsor_id, s.name AS sponsor_name,
+              d.user_id AS driver_id,
               o.product_title, o.unit_price, o.point_cost,
               d.first_name AS driver_first_name, d.last_name AS driver_last_name, d.email AS driver_email
        FROM orders o
@@ -1836,6 +1848,7 @@ app.get('/api/admin/reports/sponsor-billing', requireAdmin, async (req, res) => 
       status: row.status,
       sponsorId: Number(row.sponsor_id),
       sponsorName: row.sponsor_name,
+      driverId: Number(row.driver_id) || null,
       driverName: `${row.driver_first_name || ''} ${row.driver_last_name || ''}`.trim() || row.driver_email,
       productTitle: row.product_title,
       unitPrice: Number(row.unit_price),
@@ -1937,7 +1950,7 @@ app.get('/api/reports/sponsor-points', requireRole('admin', 'sponsor'), async (r
 });
 
 app.get('/api/reports/audit-log', requireRole('admin', 'sponsor'), async (req, res) => {
-  const { startDate, endDate, category } = req.query;
+  const { startDate, endDate, category, sponsorId = 'all' } = req.query;
   const isValidDate = (value) => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const date = new Date(`${value}T00:00:00Z`);
@@ -1950,10 +1963,16 @@ app.get('/api/reports/audit-log', requireRole('admin', 'sponsor'), async (req, r
   if (!categories.includes(category)) {
     return res.status(400).json({ message: 'Choose a valid audit log category.' });
   }
+  const parsedSponsorId = typeof sponsorId === 'string' && /^\d+$/.test(sponsorId) ? Number(sponsorId) : null;
+  if (req.currentUser.role === 'admin' && sponsorId !== 'all' &&
+      (!Number.isSafeInteger(parsedSponsorId) || parsedSponsorId < 1)) {
+    return res.status(400).json({ message: 'Choose a valid sponsor.' });
+  }
 
   const params = [startDate, endDate, category];
-  const sponsorCondition = req.currentUser.role === 'sponsor'
-    ? `AND (
+  let sponsorCondition = '';
+  if (req.currentUser.role === 'sponsor') {
+    sponsorCondition = `AND (
          (events.category = 'driver_application' AND events.sponsor_id = ?)
          OR (events.category = 'point_change' AND events.sponsor_id = ? AND EXISTS (
            SELECT 1 FROM driver_applications a
@@ -1965,15 +1984,23 @@ app.get('/api/reports/audit-log', requireRole('admin', 'sponsor'), async (req, r
            WHERE a.driver_user_id = events.driver_id
              AND a.sponsor_id = ? AND a.status = 'approved'
          ))
-       )`
-    : '';
-  if (req.currentUser.role === 'sponsor') {
+       )`;
     params.push(
       req.currentUser.sponsor_id,
       req.currentUser.sponsor_id,
       req.currentUser.sponsor_id,
       req.currentUser.sponsor_id,
     );
+  } else if (sponsorId !== 'all') {
+    sponsorCondition = `AND (
+         events.sponsor_id = ?
+         OR (events.category IN ('password_change', 'login_attempt') AND EXISTS (
+           SELECT 1 FROM driver_applications a
+           WHERE a.driver_user_id = events.driver_id
+             AND a.sponsor_id = ? AND a.status = 'approved'
+         ))
+       )`;
+    params.push(parsedSponsorId, parsedSponsorId);
   }
 
   try {
@@ -1982,12 +2009,14 @@ app.get('/api/reports/audit-log', requireRole('admin', 'sponsor'), async (req, r
               sponsors.name AS sponsorName,
               events.sponsorUserName,
               CONCAT(driver.first_name, ' ', driver.last_name) AS driverName,
+              COALESCE(NULLIF(CONCAT(driver.first_name, ' ', driver.last_name), ' '),
+                       driver.email, events.username, 'Unknown user') AS userName,
               events.driver_id AS driverId, events.status, events.points, events.reason,
               events.username, events.change_type AS changeType, events.success
        FROM (
          SELECT 'driver_application' AS category, a.decided_at AS occurred_at, a.sponsor_id,
                 NULL AS sponsorUserName, a.driver_user_id AS driver_id, a.status,
-                NULL AS points, NULL AS reason,
+                NULL AS points, a.decision_reason AS reason,
                 NULL AS username, NULL AS change_type, NULL AS success
          FROM driver_applications a
          WHERE a.status IN ('approved', 'rejected') AND a.decided_at IS NOT NULL
@@ -2007,7 +2036,7 @@ app.get('/api/reports/audit-log', requireRole('admin', 'sponsor'), async (req, r
          JOIN sponsor_rules r ON r.rule_id = l.sponsor_rule_id
          JOIN users actor ON actor.user_id = l.actor_id
        ) events
-       JOIN users driver ON driver.user_id = events.driver_id AND driver.role = 'driver'
+       LEFT JOIN users driver ON driver.user_id = events.driver_id
        LEFT JOIN sponsors ON sponsors.sponsor_id = events.sponsor_id
        WHERE events.occurred_at >= ?
          AND events.occurred_at < DATE_ADD(?, INTERVAL 1 DAY)
@@ -2019,7 +2048,7 @@ app.get('/api/reports/audit-log', requireRole('admin', 'sponsor'), async (req, r
     return res.json({
       entries: rows.map((row) => ({
         ...row,
-        driverId: Number(row.driverId),
+        driverId: row.driverId == null ? null : Number(row.driverId),
         points: row.points === null ? null : Number(row.points),
         success: row.success === null ? null : Number(row.success) === 1,
       })),
