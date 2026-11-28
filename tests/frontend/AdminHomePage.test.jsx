@@ -24,3 +24,10 @@ it('links a sponsor account to an organization by user', async () => {
     method: 'PUT', body: JSON.stringify({ sponsorId: '11' }),
   }));
 });
+
+it('opens the unified Reports page from the admin home', () => {
+  const onPageChange = vi.fn();
+  render(<AdminHomePage user={{ firstName: 'Ada' }} onPageChange={onPageChange} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open Reports' }));
+  expect(onPageChange).toHaveBeenCalledWith('reports');
+});
