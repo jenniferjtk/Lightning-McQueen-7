@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import AdminBulkUpload from './AdminBulkUpload.jsx';
 
 const EMPTY_DRIVER = { firstName: '', lastName: '', email: '', password: '' };
 const EMPTY_ORGANIZATION = { name: '', description: '', pointConversionRate: '0.01' };
@@ -17,6 +18,7 @@ export default function AdminDriversPage() {
   const [sponsorOrganizationsError, setSponsorOrganizationsError] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [importVersion, setImportVersion] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [newDriver, setNewDriver] = useState(EMPTY_DRIVER);
@@ -52,7 +54,7 @@ export default function AdminDriversPage() {
     }
   };
 
-  useEffect(() => { loadDrivers(); }, []);
+  useEffect(() => { loadDrivers(); }, [importVersion]);
 
   useEffect(() => {
     const loadSponsors = async () => {
@@ -68,7 +70,7 @@ export default function AdminDriversPage() {
       }
     };
     loadSponsors();
-  }, []);
+  }, [importVersion]);
 
   useEffect(() => {
     const loadSponsorOrganizations = async () => {
@@ -87,7 +89,7 @@ export default function AdminDriversPage() {
       }
     };
     loadSponsorOrganizations();
-  }, []);
+  }, [importVersion]);
 
   const filteredSponsors = useMemo(() => {
     const query = sponsorSearch.trim().toLowerCase();
@@ -254,7 +256,7 @@ export default function AdminDriversPage() {
   };
 
   const deleteDriver = async (driver) => {
-    if (!window.confirm(`Delete ${driver.firstName} ${driver.lastName}'s account? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete ${driver.firstName} ${driver.lastName}'s account and their applications, orders, point history, and notifications? This cannot be undone.`)) return;
     setSaving(true);
     setError('');
     setNotice('');
@@ -455,6 +457,8 @@ export default function AdminDriversPage() {
 
       {error && <p className="admin-drivers-page__message admin-drivers-page__message--error" role="alert">{error}</p>}
       {notice && <p className="admin-drivers-page__message admin-drivers-page__message--success" role="status">{notice}</p>}
+
+      <AdminBulkUpload onComplete={() => setImportVersion((version) => version + 1)} />
 
       <section className="admin-driver-create card">
         <h2 className="card__title">Create New User Account</h2>

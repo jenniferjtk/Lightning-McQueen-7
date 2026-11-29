@@ -27,7 +27,12 @@ const pool = mysql.createPool({
 });
 
 app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
-app.use(express.json());
+const parseJsonBody = express.json();
+app.use((req, res, next) => (
+  req.method === 'POST' && req.path === '/api/admin/bulk-import/record'
+    ? next()
+    : parseJsonBody(req, res, next)
+));
 // Lambda instances share no memory, so sessions must live in MySQL there
 // (table from backend/db/migrations/004_sessions_table.sql). Local runs keep
 // the default in-memory store.
@@ -933,17 +938,45 @@ app.put('/api/admin/drivers/:driverId/password', requireAdmin, async (req, res) 
 
 app.delete('/api/admin/drivers/:driverId', requireAdmin, async (req, res) => {
   const driverId = Number(req.params.driverId);
-  if (!Number.isInteger(driverId) || driverId < 1) return res.status(400).json({ message: 'Invalid driver account.' });
+  if (!Number.isSafeInteger(driverId) || driverId < 1) return res.status(400).json({ message: 'Invalid driver account.' });
+  let connection;
   try {
-    const [result] = await pool.execute("DELETE FROM users WHERE user_id = ? AND role = 'driver'", [driverId]);
-    if (!result.affectedRows) return res.status(404).json({ message: 'Driver account not found.' });
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [drivers] = await connection.execute("SELECT user_id FROM users WHERE user_id = ? AND role = 'driver' FOR UPDATE", [driverId]);
+    if (!drivers.length) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Driver account not found.' });
+    }
+    const [otherPointHistory] = await connection.execute('SELECT log_id FROM point_audit_log WHERE actor_id = ? AND affected_user_id <> ? LIMIT 1', [driverId, driverId]);
+    const [otherRemovals] = await connection.execute('SELECT removal_id FROM sponsor_driver_removals WHERE removed_by = ? AND driver_user_id <> ? LIMIT 1', [driverId, driverId]);
+    if (otherPointHistory.length || otherRemovals.length) {
+      await connection.rollback();
+      return res.status(409).json({ message: 'This account has actions affecting other drivers and cannot be deleted without removing their history.' });
+    }
+    await connection.execute('DELETE FROM point_change_reports WHERE affected_user_id = ? OR reporter_id = ? OR point_log_id IN (SELECT log_id FROM point_audit_log WHERE affected_user_id = ?)', [driverId, driverId, driverId]);
+    await connection.execute('DELETE FROM point_audit_log WHERE affected_user_id = ?', [driverId]);
+    await connection.execute('DELETE FROM audit_events WHERE affected_user_id = ?', [driverId]);
+    await connection.execute('UPDATE audit_events SET actor_user_id = NULL WHERE actor_user_id = ?', [driverId]);
+    await connection.execute('DELETE FROM sponsor_driver_removals WHERE driver_user_id = ?', [driverId]);
+    await connection.execute('DELETE FROM driver_notifications WHERE driver_user_id = ?', [driverId]);
+    await connection.execute('DELETE FROM driver_notification_preferences WHERE driver_user_id = ?', [driverId]);
+    await connection.execute('DELETE FROM orders WHERE driver_user_id = ?', [driverId]);
+    await connection.execute('DELETE FROM driver_applications WHERE driver_user_id = ?', [driverId]);
+    await connection.execute("DELETE FROM users WHERE user_id = ? AND role = 'driver'", [driverId]);
+    await connection.commit();
     return res.status(204).end();
   } catch (error) {
+    if (connection) {
+      try { await connection.rollback(); } catch { /* Preserve the original failure. */ }
+    }
     if (error.code === 'ER_ROW_IS_REFERENCED_2') {
       return res.status(409).json({ message: 'This driver has related records and cannot be deleted.' });
     }
     console.error('Driver deletion failed:', error.message);
     return res.status(500).json({ message: 'Unable to delete the driver account.' });
+  } finally {
+    connection?.release();
   }
 });
 
@@ -3406,6 +3439,87 @@ app.post('/api/sponsor/users/bulk', requireRole('sponsor'), async (req, res) => 
     }
     console.error('Bulk user upload failed:', error.message);
     return res.status(500).json({ message: 'Unable to create these users. No users were created.' });
+  }
+});
+
+app.post('/api/admin/bulk-import/record', requireAdmin, express.json({ limit: Number.MAX_SAFE_INTEGER }), async (req, res) => {
+  const record = req.body?.record;
+  if (typeof record !== 'string' || !record.trim() || /[\r\n]/.test(record)) {
+    return res.status(400).json({ message: 'Provide one non-empty record.' });
+  }
+  const rawFields = record.replace(/^\uFEFF/, '').split('|');
+  const fields = rawFields.map((field) => field.trim());
+  const [type, organization, firstName, lastName, rawEmail, pointsText = '', reason = ''] = fields;
+  const password = rawFields[7] ?? '';
+  if (!['O', 'D', 'S'].includes(type)) return res.status(400).json({ message: 'Type must be O, D, or S.' });
+  if (!organization) return res.status(400).json({ message: 'Organization name is required.' });
+  if (type === 'O' && fields.length !== 2) return res.status(400).json({ message: 'Organization records must have only a type and organization name.' });
+  if (type !== 'O' && (fields.length < 5 || fields.length > 8 || !firstName || !lastName || !validEmail(rawEmail))) {
+    return res.status(400).json({ message: 'Provide organization, first name, last name, and a valid email address.' });
+  }
+  const hasPoints = pointsText !== '';
+  if (type === 'D' && hasPoints && (!/^-?\d+$/.test(pointsText) || !Number.isSafeInteger(Number(pointsText)) || Number(pointsText) < -2147483648 || Number(pointsText) > 2147483647)) {
+    return res.status(400).json({ message: 'Points must be a whole number in the supported range.' });
+  }
+  if (type === 'D' && hasPoints && !reason) {
+    return res.status(400).json({ message: 'Points require a reason.' });
+  }
+  if (type === 'D' && !hasPoints && reason) return res.status(400).json({ message: 'A points reason requires points.' });
+
+  let connection;
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [organizations] = await connection.execute('SELECT sponsor_id FROM sponsors WHERE LOWER(name) = LOWER(?) LIMIT 1', [organization]);
+    if (type === 'O') {
+      if (organizations.length) throw Object.assign(new Error('Organization already exists.'), { importError: true });
+      await connection.execute('INSERT INTO sponsors (name, point_conversion_rate) VALUES (?, ?)', [organization, 0.01]);
+      await connection.commit();
+      return res.status(201).json({ type, organization });
+    }
+    if (!organizations.length) throw Object.assign(new Error('Organization does not exist.'), { importError: true });
+    const sponsorId = organizations[0].sponsor_id;
+    const email = rawEmail.toLowerCase();
+    const role = type === 'D' ? 'driver' : 'sponsor';
+    const [existing] = await connection.execute('SELECT user_id, role, sponsor_id FROM users WHERE email = ? LIMIT 1', [email]);
+    let userId = existing[0]?.user_id;
+    if (existing[0] && existing[0].role !== role) throw Object.assign(new Error('Email belongs to a different account type.'), { importError: true });
+    if (role === 'sponsor' && existing[0]?.sponsor_id && Number(existing[0].sponsor_id) !== Number(sponsorId)) {
+      throw Object.assign(new Error('Sponsor user belongs to another organization.'), { importError: true });
+    }
+    if (!userId) {
+      const error = newUserError({ email, password, firstName, lastName, role }, ['driver', 'sponsor']);
+      if (error) throw Object.assign(new Error(error), { importError: true });
+      const [created] = await connection.execute(
+        'INSERT INTO users (email, password_hash, role, first_name, last_name, sponsor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
+        [email, await hashPassword(password), role, firstName, lastName, role === 'sponsor' ? sponsorId : null],
+      );
+      userId = created.insertId;
+    } else if (role === 'sponsor' && !existing[0].sponsor_id) {
+      await connection.execute('UPDATE users SET sponsor_id = ? WHERE user_id = ? AND role = ?', [sponsorId, userId, 'sponsor']);
+    }
+    if (role === 'driver') {
+      const [applications] = await connection.execute("SELECT application_id, status FROM driver_applications WHERE driver_user_id = ? AND sponsor_id = ? AND status IN ('pending', 'approved') ORDER BY status = 'approved' DESC, application_id DESC LIMIT 1 FOR UPDATE", [userId, sponsorId]);
+      if (!applications.length) {
+        await connection.execute("INSERT INTO driver_applications (driver_user_id, sponsor_id, status, decided_at) VALUES (?, ?, 'approved', NOW())", [userId, sponsorId]);
+      } else if (applications[0].status === 'pending') {
+        await connection.execute("UPDATE driver_applications SET status = 'approved', decided_at = NOW() WHERE application_id = ? AND status = 'pending'", [applications[0].application_id]);
+      }
+      if (hasPoints) {
+        const [rule] = await connection.execute("INSERT INTO sponsor_rules (sponsor_id, pt_value, description, frequency) VALUES (?, ?, ?, 'one-time')", [sponsorId, Number(pointsText), reason]);
+        await connection.execute('INSERT INTO point_audit_log (actor_id, sponsor_rule_id, affected_user_id, timestamp, comment) VALUES (?, ?, ?, CURDATE(), ?)', [req.session.userId, rule.insertId, userId, reason]);
+      }
+    }
+    await connection.commit();
+    return res.status(200).json({ type, email, created: !existing.length, warning: type === 'S' && (hasPoints || reason) ? 'Points and reason ignored for sponsor users.' : null });
+  } catch (error) {
+    if (connection) await connection.rollback();
+    if (error.importError) return res.status(400).json({ message: error.message });
+    if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: 'This record conflicts with an existing account or organization.' });
+    console.error('Admin bulk import failed:', error.message);
+    return res.status(500).json({ message: 'Unable to process this record.' });
+  } finally {
+    connection?.release();
   }
 });
 
