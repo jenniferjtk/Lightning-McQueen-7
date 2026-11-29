@@ -1,6 +1,8 @@
 package com.lightningmcqueen.driver;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -73,5 +75,43 @@ public class PointsTest {
         assertEquals("Delivered", Points.deliveryLabel("delivered", "2026-11-11"));
         assertEquals("", Points.deliveryLabel("canceled", null));
         assertEquals("", Points.deliveryLabel("pending", ""));
+    }
+
+    @Test
+    public void notificationTextMatchesTheWebsite() {
+        assertEquals("Your application to Acme was approved.", Points.notificationText("application_approved", "Acme", null));
+        assertEquals("Your application to Acme was rejected. Reason: Incomplete form",
+            Points.notificationText("application_rejected", "Acme", " Incomplete form "));
+        assertEquals("Your application to Acme was rejected.", Points.notificationText("application_rejected", "Acme", ""));
+        assertEquals("Acme has ended your sponsor affiliation.", Points.notificationText("sponsor_dropped", "Acme", null));
+        assertEquals("Acme suspended your account. Reason: Late logs", Points.notificationText("sponsor_suspended", "Acme", "Late logs"));
+        assertEquals("Order placed with Acme. Backpack", Points.notificationText("order_placed", "Acme", "Backpack"));
+        assertEquals("Update from Acme.", Points.notificationText("something_new", "Acme", null));
+    }
+
+    @Test
+    public void onlyBadNewsIsAWarning() {
+        assertTrue(Points.isWarning("application_rejected"));
+        assertTrue(Points.isWarning("sponsor_dropped"));
+        assertTrue(Points.isWarning("sponsor_suspended"));
+        assertFalse(Points.isWarning("application_approved"));
+        assertFalse(Points.isWarning("order_placed"));
+    }
+
+    @Test
+    public void pointValuesKeepSmallRates() {
+        assertEquals("$0.01 per point", Points.pointValue(0.01));
+        assertEquals("$0.0025 per point", Points.pointValue(0.0025));
+        assertEquals("$1.00 per point", Points.pointValue(1));
+        assertEquals("Point value not set", Points.pointValue(0));
+    }
+
+    @Test
+    public void applicationLabels() {
+        assertEquals("Member", Points.applicationLabel("approved"));
+        assertEquals("Application pending", Points.applicationLabel("pending"));
+        assertEquals("Application rejected", Points.applicationLabel("rejected"));
+        assertEquals("Application withdrawn", Points.applicationLabel("withdrawn"));
+        assertEquals("", Points.applicationLabel(null));
     }
 }

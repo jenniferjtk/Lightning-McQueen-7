@@ -92,4 +92,47 @@ final class Points {
             return "";
         }
     }
+
+    /** Same wording as the website's driver notification banners. */
+    static String notificationText(String type, String sponsorName, String reason) {
+        String why = reason == null || reason.trim().isEmpty() ? "" : reason.trim();
+        switch (type == null ? "" : type) {
+            case "application_approved":
+                return "Your application to " + sponsorName + " was approved.";
+            case "application_rejected":
+                return "Your application to " + sponsorName + " was rejected." + (why.isEmpty() ? "" : " Reason: " + why);
+            case "sponsor_dropped":
+                return sponsorName + " has ended your sponsor affiliation." + (why.isEmpty() ? "" : " Reason: " + why);
+            case "sponsor_suspended":
+                return sponsorName + " suspended your account." + (why.isEmpty() ? "" : " Reason: " + why);
+            case "order_placed":
+                return "Order placed with " + sponsorName + "." + (why.isEmpty() ? "" : " " + why);
+            default:
+                return "Update from " + sponsorName + ".";
+        }
+    }
+
+    /** True for notices that need the driver's attention, shown as warnings. */
+    static boolean isWarning(String type) {
+        return "application_rejected".equals(type) || "sponsor_dropped".equals(type) || "sponsor_suspended".equals(type);
+    }
+
+    /** A sponsor's point value, e.g. "$0.01 per point". */
+    static String pointValue(double dollarsPerPoint) {
+        if (dollarsPerPoint <= 0) return "Point value not set";
+        NumberFormat money = NumberFormat.getCurrencyInstance(Locale.US);
+        money.setMaximumFractionDigits(4);
+        return money.format(dollarsPerPoint) + " per point";
+    }
+
+    /** What the Sponsors screen shows for the driver's latest application with a sponsor. */
+    static String applicationLabel(String status) {
+        switch (status == null ? "" : status) {
+            case "approved": return "Member";
+            case "pending": return "Application pending";
+            case "rejected": return "Application rejected";
+            case "withdrawn": return "Application withdrawn";
+            default: return "";
+        }
+    }
 }
