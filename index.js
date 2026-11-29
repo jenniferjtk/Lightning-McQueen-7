@@ -3014,6 +3014,12 @@ const placeOrder = async ({ driverId, sponsorId, productId, expectedPointCost, o
       [driverId, sponsorId, productId, live.title, live.price, cost, address.shipping_address,
         address.shipping_city, address.shipping_state || null, address.shipping_postal_code, address.shipping_country],
     );
+    await connection.execute(
+      `INSERT INTO driver_notifications (driver_user_id, sponsor_id, notification_type, reason)
+       SELECT ?, ?, 'order_placed', ?
+       WHERE COALESCE((SELECT order_alerts FROM driver_notification_preferences WHERE driver_user_id = ?), 1) = 1`,
+      [driverId, sponsorId, `Order #${result.insertId}: ${live.title}`, driverId],
+    );
     await connection.commit();
 
     return {
