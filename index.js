@@ -2812,7 +2812,7 @@ app.get('/api/sponsors/:sponsorId/catalog/:productId/live', requireRole('driver'
 
     const live = await fetchProduct(productId);
     if (!live) {
-      return { available: false, cachedPrice: Number(rows[0].price), product: null, priceChanged: false };
+      return res.json({ available: false, cachedPrice: Number(rows[0].price), product: null, priceChanged: false });
     }
     await pool.execute(
       `UPDATE cached_products SET title = ?, price = ?, description = ?, category = ?, image_url = ?

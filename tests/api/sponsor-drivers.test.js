@@ -7,6 +7,11 @@ const { app } = await import('../../index.js');
 
 beforeEach(() => {
   db.execute.mockReset();
+  db.getConnection.mockClear();
+  db.beginTransaction.mockReset();
+  db.commit.mockReset();
+  db.rollback.mockReset();
+  db.release.mockReset();
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
