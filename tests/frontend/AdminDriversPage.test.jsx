@@ -68,6 +68,23 @@ it.each(['Driver', 'Sponsor', 'Admin'])('creates a %s using the shared fields', 
   expect(sponsorSection.queryByRole('cell', { name: 'new@example.com' }) !== null).toBe(role === 'sponsor');
 });
 
+it('warns about deleting driver history and respects cancellation', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({
+    ok: true,
+    json: async () => url.endsWith('/drivers')
+      ? { drivers: [{ id: 1, firstName: 'Dana', lastName: 'Driver', email: 'dana@example.com', totalPoints: 12 }] }
+      : url.endsWith('/sponsor-links') ? { sponsors: [], sponsorUsers: [] } : { sponsors: [] },
+  })));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  render(<AdminDriversPage />);
+  const section = within(await screen.findByRole('region', { name: 'Drivers' }));
+  const row = await section.findByRole('row', { name: /Dana Driver/ });
+  fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/applications, orders, point history, and notifications/));
+  expect(section.getByRole('cell', { name: 'Dana Driver' })).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(false);
+});
+
 it('shows each driver total and retains it after editing their account', async () => {
   const drivers = [
     { id: 1, firstName: 'Dana', lastName: 'Driver', email: 'dana@example.com', totalPoints: 1234 },

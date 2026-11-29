@@ -1,0 +1,2 @@
+ALTER TABLE sponsor_rules MODIFY COLUMN description LONGTEXT NULL;
+ALTER TABLE point_audit_log MODIFY COLUMN comment LONGTEXT NULL;
