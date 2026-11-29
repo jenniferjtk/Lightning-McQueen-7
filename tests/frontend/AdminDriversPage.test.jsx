@@ -68,6 +68,32 @@ it.each(['Driver', 'Sponsor', 'Admin'])('creates a %s using the shared fields', 
   expect(sponsorSection.queryByRole('cell', { name: 'new@example.com' }) !== null).toBe(role === 'sponsor');
 });
 
+it('shows each driver total and retains it after editing their account', async () => {
+  const drivers = [
+    { id: 1, firstName: 'Dana', lastName: 'Driver', email: 'dana@example.com', totalPoints: 1234 },
+    { id: 2, firstName: 'Lee', lastName: 'Driver', email: 'lee@example.com', totalPoints: -20 },
+    { id: 3, firstName: 'Alex', lastName: 'Driver', email: 'alex@example.com', totalPoints: 0 },
+  ];
+  vi.stubGlobal('fetch', vi.fn(async (url, options) => ({
+    ok: true,
+    json: async () => options?.method === 'PUT' ? { driver: { id: 1, firstName: 'Dani', lastName: 'Driver', email: 'dana@example.com' } }
+      : url.endsWith('/drivers') ? { drivers }
+        : url.endsWith('/sponsor-links') ? { sponsors: [], sponsorUsers: [] }
+          : { sponsors: [] },
+  })));
+  render(<AdminDriversPage />);
+  const section = within(await screen.findByRole('region', { name: 'Drivers' }));
+  const table = await section.findByRole('table');
+  expect(within(table).getByRole('columnheader', { name: 'Total points' })).toBeInTheDocument();
+  expect(within(within(table).getByRole('row', { name: /Dana Driver/ })).getByText('1,234')).toBeInTheDocument();
+  expect(within(within(table).getByRole('row', { name: /Lee Driver/ })).getByText('-20')).toBeInTheDocument();
+  expect(within(within(table).getByRole('row', { name: /Alex Driver/ })).getByText('0')).toBeInTheDocument();
+  fireEvent.click(within(within(table).getByRole('row', { name: /Dana Driver/ })).getByRole('button', { name: 'Edit' }));
+  fireEvent.change(section.getByLabelText('First name'), { target: { value: 'Dani' } });
+  fireEvent.click(section.getByRole('button', { name: 'Save' }));
+  expect(within(await section.findByRole('row', { name: /Dani Driver/ })).getByText('1,234')).toBeInTheDocument();
+});
+
 it('shows driver and sponsor affiliations on the same page', async () => {
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url) => ({
     ok: true,

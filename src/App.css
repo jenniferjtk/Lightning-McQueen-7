@@ -334,6 +334,24 @@ body {
   color: var(--color-slate);
 }
 
+.balance-notifications-card__dismiss {
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-slate);
+  cursor: pointer;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.balance-notifications-card__dismiss:hover,
+.balance-notifications-card__dismiss:focus-visible {
+  border-color: var(--color-steel);
+  color: var(--color-steel);
+}
+
 .balance-notifications-card__amount {
   font-family: var(--font-mono);
   font-weight: 700;
@@ -839,6 +857,7 @@ body {
 .catalog-cost-group { align-items: center; display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .catalog-cost { background: #e3f1e6; border-radius: 999px; color: #1f6b33; font-family: var(--font-mono); font-size: 0.82rem; font-weight: 700; padding: 0.2rem 0.6rem; }
 .catalog-cost--over { background: #f6e3df; color: #8f2f23; }
+.catalog-cost--unavailable { background: #eef1f3; color: var(--color-slate); }
 .catalog-cost__need { color: #8f2f23; font-size: 0.78rem; font-weight: 600; }
 .catalog-product__details { background: transparent; border: 1px solid var(--color-line); border-radius: 4px; color: var(--color-asphalt); cursor: pointer; font: inherit; font-size: 0.82rem; font-weight: 700; margin-top: 0.85rem; padding: 0.45rem 0.65rem; }
 .catalog-product__details:hover, .catalog-product__details:focus-visible { border-color: var(--color-steel); }
@@ -895,12 +914,58 @@ body {
 .catalog-empty__action { background: var(--color-asphalt); border: 0; border-radius: 4px; color: #fff; cursor: pointer; font: inherit; font-weight: 700; margin-top: 0.9rem; padding: 0.55rem 0.9rem; }
 .catalog-detail { background: #fff; border: 1px solid var(--color-line); border-radius: 6px; padding: 1.25rem; }
 .catalog-detail__back { background: transparent; border: 1px solid var(--color-line); border-radius: 4px; color: var(--color-asphalt); cursor: pointer; font: inherit; font-size: 0.85rem; margin-bottom: 1.25rem; padding: 0.45rem 0.7rem; }
-.catalog-detail__back:hover { border-color: var(--color-steel); }
 .catalog-detail__body { display: grid; gap: 2rem; grid-template-columns: minmax(220px, 1fr) 1.4fr; }
 .catalog-detail__image { align-items: center; display: flex; justify-content: center; min-height: 320px; }
 .catalog-detail__image img { max-height: 420px; max-width: 100%; object-fit: contain; }
 .catalog-detail__info h3 { color: var(--color-asphalt); font-size: 1.45rem; line-height: 1.25; margin: 0 0 0.75rem; }
 .catalog-detail__description { color: var(--color-ink); line-height: 1.6; margin: 1rem 0 0; }
+
+.notification-preferences__intro {
+  margin: 0;
+  color: var(--color-slate);
+}
+
+.notification-preferences__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.notification-preferences__toggle {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 0.9rem 1rem;
+}
+
+.notification-preferences__toggle span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.notification-preferences__toggle strong {
+  color: var(--color-ink);
+  font-size: 0.9rem;
+}
+
+.notification-preferences__toggle small {
+  color: var(--color-slate);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.notification-preferences__toggle input {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: 0 0 auto;
+  accent-color: var(--color-steel);
+}
 
 @media (max-width: 640px) {
     .driver-notifications { padding-left: 1rem; padding-right: 1rem; }
@@ -2301,8 +2366,30 @@ body {
 
 .applications-table__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
   justify-content: flex-end;
+}
+
+.applications-table__rejection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.applications-table__rejection label {
+  display: grid;
+  gap: 0.3rem;
+  width: 100%;
+  font-size: 0.82rem;
+}
+
+.applications-table__rejection textarea {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  padding: 0.4rem;
 }
 
 .applications-table__decide {

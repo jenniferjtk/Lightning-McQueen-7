@@ -33,6 +33,7 @@ it('returns the latest approved sponsor id for each driver', async () => {
       created_at: '2026-10-01',
       sponsor_id: 11,
       affiliation: 'Roadrunner Logistics',
+      total_points: '125',
     }]],
   ]);
 
@@ -42,7 +43,13 @@ it('returns the latest approved sponsor id for each driver', async () => {
     id: 1,
     sponsorId: 11,
     affiliation: 'Roadrunner Logistics',
+    totalPoints: 125,
   });
+  const query = db.execute.mock.calls.find(([sql]) => sql.includes('GROUP_CONCAT'))[0];
+  expect(query).toContain('SUM(r.pt_value)');
+  expect(query).toContain('SUM(o.point_cost)');
+  expect(query).toContain("o.status <> 'canceled'");
+  expect(query).toContain("approved.status = 'approved'");
 });
 
 it('replaces other approved affiliations with an existing selected sponsor', async () => {

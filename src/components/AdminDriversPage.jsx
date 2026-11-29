@@ -155,7 +155,7 @@ export default function AdminDriversPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Unable to create the user account.');
-      if (data.user.role === 'driver') setDrivers((current) => [data.user, ...current]);
+      if (data.user.role === 'driver') setDrivers((current) => [{ ...data.user, totalPoints: 0 }, ...current]);
       if (data.user.role === 'sponsor') {
         setSponsors((current) => [{ ...data.user, affiliation: null }, ...current]);
         setSponsorAssignments((current) => ({ ...current, [data.user.id]: '' }));
@@ -204,6 +204,7 @@ export default function AdminDriversPage() {
         setDrivers((current) => [{ ...user, affiliation: null, sponsorId: null }, ...current]);
         setDriverAssignments((current) => ({ ...current, [user.id]: '' }));
         setNotice('User changed to driver.');
+        await loadDrivers();
       }
       setRoleSelections((current) => {
         const next = { ...current };
@@ -241,7 +242,7 @@ export default function AdminDriversPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Unable to update the driver.');
-      setDrivers((current) => current.map((driver) => driver.id === data.driver.id ? data.driver : driver));
+      setDrivers((current) => current.map((driver) => driver.id === data.driver.id ? { ...driver, ...data.driver } : driver));
       setEditingId(null);
       setEditDriver(null);
       setNotice('Driver account updated.');
@@ -383,6 +384,7 @@ export default function AdminDriversPage() {
         ? { ...entry, affiliation: organization?.name || null, sponsorId: selectedSponsorId || null }
         : entry));
       setNotice(data.message);
+      await loadDrivers();
     } catch (requestError) {
       setDriverAssignments((current) => ({ ...current, [driver.id]: previousSponsorId }));
       setError(requestError.message);
@@ -500,9 +502,9 @@ export default function AdminDriversPage() {
         ) : (
           <div className="admin-driver-list__table-wrap">
             <table className="admin-driver-table">
-              <thead><tr><th>Driver</th><th>Email</th><th>Sponsor affiliation</th><th>Joined</th><th className="admin-driver-table__role-heading">Account type</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Driver</th><th>Email</th><th>Sponsor affiliation</th><th>Total points</th><th>Joined</th><th className="admin-driver-table__role-heading">Account type</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{filteredDrivers.map((driver) => resettingId === driver.id ? (
-                <tr key={driver.id} className="admin-driver-table__edit-row"><td colSpan="6">
+                <tr key={driver.id} className="admin-driver-table__edit-row"><td colSpan="7">
                   <form className="admin-driver-edit" onSubmit={(event) => resetDriverPassword(event, driver)}>
                     <span>Reset password for {driver.firstName} {driver.lastName}</span>
                     <label>New password<input type="password" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} minLength="8" autoComplete="new-password" disabled={saving} required autoFocus /></label>
@@ -512,7 +514,7 @@ export default function AdminDriversPage() {
                   </form>
                 </td></tr>
               ) : editingId === driver.id ? (
-                <tr key={driver.id} className="admin-driver-table__edit-row"><td colSpan="6">
+                <tr key={driver.id} className="admin-driver-table__edit-row"><td colSpan="7">
                   <form className="admin-driver-edit" onSubmit={saveEdit}>
                     <label>First name<input value={editDriver.firstName} onChange={(event) => setEditDriver((current) => ({ ...current, firstName: event.target.value }))} required /></label>
                     <label>Last name<input value={editDriver.lastName} onChange={(event) => setEditDriver((current) => ({ ...current, lastName: event.target.value }))} required /></label>
@@ -540,6 +542,7 @@ export default function AdminDriversPage() {
                       </select>
                     </label>
                   </td>
+                  <td>{driver.totalPoints == null ? '—' : Number(driver.totalPoints).toLocaleString()}</td>
                   <td>{driver.createdAt ? new Date(driver.createdAt).toLocaleDateString() : '—'}</td>
                   <td className="admin-driver-table__role">
                     <label className="admin-driver-role">

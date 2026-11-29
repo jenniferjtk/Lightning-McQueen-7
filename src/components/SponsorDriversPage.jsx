@@ -3,6 +3,7 @@ import AdjustPointsForm from './AdjustPointsForm.jsx';
 import { PointsTrendChart } from './PointCharts.jsx';
 import PointChangeReportForm from './PointChangeReportForm.jsx';
 import BulkUserUpload from './BulkUserUpload.jsx';
+import SponsorDriverPreview from './SponsorDriverPreview.jsx';
 
 const SORT_OPTIONS = [
   { value: 'name-asc', label: 'Name (A to Z)' },
@@ -42,6 +43,7 @@ export default function SponsorDriversPage({ user }) {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('name-asc');
   const [selectedDriverId, setSelectedDriverId] = useState(null);
+  const [previewDriverId, setPreviewDriverId] = useState(null);
   const [pointHistoryVisible, setPointHistoryVisible] = useState(false);
   const [pointHistoryVersion, setPointHistoryVersion] = useState(0);
   const [rules, setRules] = useState([]);
@@ -63,6 +65,7 @@ export default function SponsorDriversPage({ user }) {
   const [suspendUnit, setSuspendUnit] = useState('hours');
   const [suspendSubmitting, setSuspendSubmitting] = useState(false);
   const [suspendStatus, setSuspendStatus] = useState({ type: '', message: '' });
+  const [suspendReason, setSuspendReason] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -242,6 +245,11 @@ export default function SponsorDriversPage({ user }) {
     if (!selectedDriver) return;
     const duration = selectedDriver.account_status === 'suspended' ? 0 : Number(durationHours);
 
+    if (selectedDriver.account_status !== 'suspended' && !suspendReason.trim()) {
+      setSuspendStatus({ type: 'error', message: 'Provide a reason for the suspension.' });
+      return;
+    }
+
     if (selectedDriver.account_status !== 'suspended' && (!Number.isFinite(duration) || duration <= 0 || duration > 8760)) {
       setSuspendStatus({ type: 'error', message: 'Choose a suspension length between 1 hour and 365 days.' });
       return;
@@ -254,7 +262,7 @@ export default function SponsorDriversPage({ user }) {
       const response = await fetch(`/api/sponsor/drivers/${selectedDriver.id}/suspend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ durationHours: duration }),
+        body: JSON.stringify({ durationHours: duration, reason: suspendReason }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || 'Unable to update the driver account status.');
@@ -270,12 +278,17 @@ export default function SponsorDriversPage({ user }) {
           ? `Driver account suspended until ${new Date(data.suspendedUntil).toLocaleString()}.`
           : 'Driver account re-enabled.',
       });
+      setSuspendReason('');
     } catch (error) {
       setSuspendStatus({ type: 'error', message: error.message });
     } finally {
       setSuspendSubmitting(false);
     }
   };
+
+  if (previewDriverId !== null) {
+    return <SponsorDriverPreview driverId={previewDriverId} onClose={() => setPreviewDriverId(null)} />;
+  }
 
   return (
     <main className="driver-management-page">
@@ -422,6 +435,16 @@ export default function SponsorDriversPage({ user }) {
                     {selectedDriver.account_status === 'suspended' ? 'Re-enable account' : 'Suspend account'}
                   </button>
                 </div>
+                <label>
+                  Suspension reason
+                  <textarea
+                    value={suspendReason}
+                    onChange={(event) => setSuspendReason(event.target.value)}
+                    maxLength={1000}
+                    placeholder="Explain why this driver is being suspended"
+                    disabled={selectedDriver.account_status === 'suspended'}
+                  />
+                </label>
                 {suspendStatus.message && (
                   <p className={`adjust-points__status adjust-points__status--${suspendStatus.type || 'success'}`} role={suspendStatus.type === 'error' ? 'alert' : 'status'}>
                     {suspendStatus.message}
@@ -589,6 +612,14 @@ export default function SponsorDriversPage({ user }) {
                       <td>{pointValue(driver).toLocaleString()}</td>
                       <td>
                         <div className="driver-management__row-actions">
+                          <button
+                            type="button"
+                            className="driver-management__view-application"
+                            aria-label={`View ${driver.firstName} ${driver.lastName} as driver`}
+                            onClick={() => setPreviewDriverId(driver.id)}
+                          >
+                            Driver view
+                          </button>
                           <button
                             type="button"
                             className="driver-management__view-application"

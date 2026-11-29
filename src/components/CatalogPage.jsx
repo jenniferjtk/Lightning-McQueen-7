@@ -7,7 +7,7 @@ const hasRequiredAddress = (address) => Boolean(address
 const addressLine = (address) => [address.streetAddress, address.city, address.state, address.zipCode, address.country]
   .map((part) => part?.trim()).filter(Boolean).join(', ');
 
-export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOrderCanceled }) {
+export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOrderCanceled, readOnly = false }) {
   const [activeSponsorId, setActiveSponsorId] = useState(sponsors[0]?.id ?? null);
   const [products, setProducts] = useState([]);
   const [catalogData, setCatalogData] = useState(null);
@@ -19,7 +19,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
   const [affordableOnly, setAffordableOnly] = useState(false);
   const [sort, setSort] = useState('featured');
   const [selectedProductId, setSelectedProductId] = useState(null);
-  const [favorites, setFavorites] = useState(() => readFavorites(userId));
+  const [favorites, setFavorites] = useState(() => readOnly ? new Set() : readFavorites(userId));
   const [shippingAddress, setShippingAddress] = useState({ streetAddress: '', city: '', state: '', zipCode: '', country: '' });
   const [addressLoading, setAddressLoading] = useState(Boolean(userId));
   const [addressSaving, setAddressSaving] = useState(false);
@@ -49,11 +49,11 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
   }, [activeSponsorId, sponsors]);
 
   useEffect(() => {
-    setFavorites(readFavorites(userId));
-  }, [userId]);
+    setFavorites(readOnly ? new Set() : readFavorites(userId));
+  }, [userId, readOnly]);
 
   useEffect(() => {
-    if (!userId) return undefined;
+    if (!userId || readOnly) return undefined;
     let active = true;
     fetch('/api/driver/shipping-address', { credentials: 'include' })
       .then(async (response) => {
@@ -69,10 +69,10 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
       .catch((requestError) => { if (active) setAddressError(requestError.message); })
       .finally(() => { if (active) setAddressLoading(false); });
     return () => { active = false; };
-  }, [userId]);
+  }, [userId, readOnly]);
 
   useEffect(() => {
-    if (!userId) return undefined;
+    if (!userId || readOnly) return undefined;
     let active = true;
     fetch('/api/orders', { credentials: 'include' })
       .then(async (response) => {
@@ -84,7 +84,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
       .catch((requestError) => { if (active) setOrdersError(requestError.message); })
       .finally(() => { if (active) setOrdersLoading(false); });
     return () => { active = false; };
-  }, [userId]);
+  }, [userId, readOnly]);
 
   useEffect(() => {
     if (!activeSponsorId) {
@@ -121,8 +121,9 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
   }, [activeSponsorId]);
 
   const activeSponsor = sponsors.find((sponsor) => Number(sponsor.id) === Number(activeSponsorId));
-  const balance = Number.isFinite(Number(catalogData?.pointBalance)) && catalogData?.pointBalance !== null
-    ? Number(catalogData.pointBalance)
+  const balanceValue = readOnly ? activeSponsor?.points : catalogData?.pointBalance;
+  const balance = balanceValue != null && Number.isFinite(Number(balanceValue))
+    ? Number(balanceValue)
     : null;
   const categories = [...new Set(products.map((product) => product.displayCategory || product.category).filter(Boolean))].sort();
   const visibleProducts = useMemo(() => {
@@ -166,6 +167,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
   // The server re-checks price, stock and balance; whatever it reports back is
   // applied here so the page matches what the driver would actually be charged.
   const placeOrder = async (product) => {
+    if (readOnly) return;
     setPlacingOrder(true);
     setCheckoutError('');
     try {
@@ -197,6 +199,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
   };
 
   const toggleFavorite = (productId) => {
+    if (readOnly) return;
     setFavorites((current) => {
       const updated = new Set(current);
       const normalizedId = String(productId);
@@ -214,6 +217,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
 
   const saveShippingAddress = async (event) => {
     event.preventDefault();
+    if (readOnly) return;
     setAddressSaving(true);
     setAddressError('');
     setAddressMessage('');
@@ -237,6 +241,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
   };
 
   const cancelOrder = async (order) => {
+    if (readOnly) return;
     setCancellingOrderId(order.orderId);
     setOrderActionError('');
     setOrderNotice('');
@@ -357,14 +362,14 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
                   <option value="price-desc">Price (high to low)</option>
                 </select>
               </label>
-              <button
+              {!readOnly && <button
                 className={favoritesOnly ? 'catalog-controls__favorites catalog-controls__favorites--active' : 'catalog-controls__favorites'}
                 type="button"
                 aria-pressed={favoritesOnly}
                 onClick={() => setFavoritesOnly((current) => !current)}
               >
                 {favoritesOnly ? 'Showing favorites' : 'Favorites only'}
-              </button>
+              </button>}
               {balance !== null && (
                 <label className="catalog-controls__toggle">
                   <input
@@ -442,7 +447,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
                     </p>
                     {selectedProduct.stockQuantity === 0 && <p className="catalog-stock-warning" role="alert">This item is currently unavailable.</p>}
                     <p className="catalog-detail__description">{selectedProduct.description}</p>
-                    {balance !== null && confirmingProductId !== selectedProduct.productId && (
+                    {!readOnly && balance !== null && confirmingProductId !== selectedProduct.productId && (
                       <button
                         className="catalog-detail__redeem"
                         type="button"
@@ -452,7 +457,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
                         Redeem for {formatPoints(selectedProduct.pointCost)}
                       </button>
                     )}
-                    {balance !== null && confirmingProductId === selectedProduct.productId && (() => {
+                    {!readOnly && balance !== null && confirmingProductId === selectedProduct.productId && (() => {
                       const cost = Number(selectedProduct.pointCost);
                       const shortBy = cost - balance;
                       const outOfStock = selectedProduct.stockQuantity === 0;
@@ -503,7 +508,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
                     const isOverBudget = balance !== null && Number(product.pointCost) > balance;
                     return (
                       <li className="catalog-product" key={product.productId}>
-                        <button
+                        {!readOnly && <button
                           className={isFavorite ? 'catalog-product__favorite catalog-product__favorite--active' : 'catalog-product__favorite'}
                           type="button"
                           aria-label={isFavorite ? `Remove ${product.title} from favorites` : `Add ${product.title} to favorites`}
@@ -511,7 +516,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
                           onClick={() => toggleFavorite(product.productId)}
                         >
                           <span aria-hidden="true">{isFavorite ? '★' : '☆'}</span>
-                        </button>
+                        </button>}
                         {product.imageUrl ? <img className="catalog-product__image" src={product.imageUrl} alt={product.title} /> : <div className="catalog-product__image catalog-product__image--empty" aria-hidden="true">★</div>}
                         <p className="catalog-product__category">{product.displayCategory || product.category}</p>
                         <h3>{product.title}</h3>
@@ -539,7 +544,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
         </div>
       </section>
 
-      <section className="catalog-section catalog-delivery" aria-labelledby="delivery-address-title">
+      {!readOnly && <section className="catalog-section catalog-delivery" aria-labelledby="delivery-address-title">
         <div className="catalog-section__heading">
           <div>
             <p className="catalog-section__eyebrow">Delivery</p>
@@ -580,9 +585,9 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
           {addressMessage && <p className="catalog-address-form__message" role="status">{addressMessage}</p>}
           {addressError && <p className="catalog-address-form__error" role="alert">{addressError}</p>}
         </form>
-      </section>
+      </section>}
 
-      <section className="catalog-section catalog-orders" aria-labelledby="order-history-title">
+      {!readOnly && <section className="catalog-section catalog-orders" aria-labelledby="order-history-title">
         <div className="catalog-section__heading">
           <div>
             <p className="catalog-section__eyebrow">Your redemptions</p>
@@ -699,7 +704,7 @@ export default function CatalogPage({ sponsors = [], userId, onOrderPlaced, onOr
             )}
           </>
         )}
-      </section>
+      </section>}
     </main>
   );
 }

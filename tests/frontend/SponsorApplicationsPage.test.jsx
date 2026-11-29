@@ -33,11 +33,15 @@ it('submits a rejection decision and updates the application status', async () =
   render(<SponsorApplicationsPage user={{ sponsorId: 10 }} onPendingCountChange={vi.fn()} />);
 
   fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Provide a reason');
+  fireEvent.change(screen.getByLabelText('Reason for rejection'), { target: { value: '  Incomplete application  ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
 
   await waitFor(() => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/applications/7/decide', expect.objectContaining({
       method: 'PATCH',
-      body: JSON.stringify({ decision: 'rejected' }),
+      body: JSON.stringify({ decision: 'rejected', reason: 'Incomplete application' }),
     }));
   });
   expect(await screen.findByText('rejected')).toBeInTheDocument();
