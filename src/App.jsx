@@ -65,6 +65,7 @@ export default function App() {
   const [driverData, setDriverData] = useState(null);
   const [selectedDashboardSponsorId, setSelectedDashboardSponsorId] = useState(null);
   const [driverNotifications, setDriverNotifications] = useState([]);
+  const [notificationRefresh, setNotificationRefresh] = useState(0);
   const [restockNotifications, setRestockNotifications] = useState([]);
   const [previewRole, setPreviewRole] = useState(null);
   const [selectedReport, setSelectedReport] = useState('sales');
@@ -147,7 +148,7 @@ export default function App() {
     const timer = setInterval(loadNotifications, 30000);
     setRestockNotifications(readLocalJson(restockNotificationsKey(user.id), []));
     return () => { active = false; clearInterval(timer); };
-  }, [user]);
+  }, [user, notificationRefresh]);
 
   // Favorites are stored in this driver's browser. Poll each approved sponsor
   // catalog and notify only on an observed zero-to-positive stock transition.
@@ -282,8 +283,8 @@ export default function App() {
 
   const previewUser = previewRole ? { ...user, role: previewRole } : user;
   const driver = { ...emptyDriver, ...driverData };
-  const suspensionNotifications = driverNotifications.filter((notification) => notification.type === 'sponsor_suspended');
-  const bannerNotifications = driverNotifications.filter((notification) => notification.type !== 'sponsor_suspended');
+  const sidebarNotifications = driverNotifications.filter((notification) => ['sponsor_suspended', 'order_placed'].includes(notification.type));
+  const bannerNotifications = driverNotifications.filter((notification) => !['sponsor_suspended', 'order_placed'].includes(notification.type));
   const dashboardSponsorId = driver.sponsors.some((sponsor) => Number(sponsor.id) === Number(selectedDashboardSponsorId))
     ? selectedDashboardSponsorId
     : driver.sponsors[0]?.id ?? null;
@@ -424,14 +425,17 @@ export default function App() {
         <CatalogPage
           sponsors={driver.sponsors}
           userId={user.id}
-          onOrderPlaced={(order) => setDriverData((current) => (current ? {
+          onOrderPlaced={(order) => {
+            setNotificationRefresh((version) => version + 1);
+            setDriverData((current) => (current ? {
             ...current,
             points: Number(current.points) - order.pointCost,
             sponsors: current.sponsors.map((sponsor) => Number(sponsor.id) === Number(order.sponsorId)
               ? { ...sponsor, points: Number(sponsor.points || 0) - order.pointCost }
               : sponsor),
             recentPurchases: [{ id: order.orderId, item: order.productTitle, date: order.createdAt, points: Number(order.pointCost) }, ...current.recentPurchases],
-          } : current))}
+            } : current));
+          }}
           onOrderCanceled={(order) => setDriverData((current) => (current ? {
             ...current,
             points: Number(current.points) + order.pointCost,
@@ -507,18 +511,18 @@ export default function App() {
                   <section className="card balance-notifications-card">
                     <h2 className="card__title">Notifications</h2>
 
-                    {driver.balanceNotifications.length === 0 && suspensionNotifications.length === 0 ? (
+                    {driver.balanceNotifications.length === 0 && sidebarNotifications.length === 0 ? (
                       <p className="balance-notifications-card__empty">Your balance updates will appear here.</p>
                     ) : (
                       <ul className="balance-notifications-card__list">
-                        {suspensionNotifications.map((notification) => (
-                          <li key={`suspension-${notification.id}`} className="balance-notifications-card__item">
+                        {sidebarNotifications.map((notification) => (
+                          <li key={`notice-${notification.id}`} className="balance-notifications-card__item">
                             <div>
-                              <p className="balance-notifications-card__label">{notification.sponsorName} suspended your account.</p>
-                              {notification.reason && <p className="balance-notifications-card__label">Reason: {notification.reason}</p>}
+                              <p className="balance-notifications-card__label">{notification.type === 'order_placed' ? `Order placed with ${notification.sponsorName}.` : `${notification.sponsorName} suspended your account.`}</p>
+                              {notification.reason && <p className="balance-notifications-card__label">{notification.type === 'order_placed' ? notification.reason : `Reason: ${notification.reason}`}</p>}
                               {formatNotificationDate(notification.createdAt) && <p className="balance-notifications-card__date">{formatNotificationDate(notification.createdAt)}</p>}
                             </div>
-                            <button type="button" className="balance-notifications-card__dismiss" aria-label={`Dismiss suspension notification from ${notification.sponsorName}`} onClick={() => dismissDriverNotification(notification.id)}>Dismiss</button>
+                            <button type="button" className="balance-notifications-card__dismiss" aria-label={`Dismiss ${notification.type === 'order_placed' ? 'order' : 'suspension'} notification from ${notification.sponsorName}`} onClick={() => dismissDriverNotification(notification.id)}>Dismiss</button>
                           </li>
                         ))}
                         {driver.balanceNotifications.map((entry) => (

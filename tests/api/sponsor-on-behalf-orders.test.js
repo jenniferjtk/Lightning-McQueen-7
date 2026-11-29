@@ -33,6 +33,7 @@ const onBehalfQueries = ({ approved = true, address = savedAddress, stock = 3, b
   ['AND r.sponsor_id = ?', [{ points: String(balance) }]],
   ['UPDATE sponsor_catalog SET stock_quantity', { affectedRows: 1 }],
   ['INSERT INTO orders', { insertId: 77 }],
+  ['INSERT INTO driver_notifications', { affectedRows: 1 }],
 ];
 const body = { driverId: DRIVER_ID, productId: 9, expectedPointCost: COST };
 
@@ -53,6 +54,7 @@ describe('POST /api/sponsor/orders', () => {
     // The sponsor comes from the session, never the request body.
     expect(calls('a.driver_user_id = ? AND a.sponsor_id = ?')[0][1]).toEqual([DRIVER_ID, SPONSOR_ID]);
     expect(calls('INSERT INTO orders')[0][1].slice(0, 6)).toEqual([DRIVER_ID, SPONSOR_ID, 9, 'Hard Drive', 64, COST]);
+    expect(calls('INSERT INTO driver_notifications')[0][1]).toEqual([DRIVER_ID, SPONSOR_ID, 'Order #77: Hard Drive', DRIVER_ID]);
     expect(calls('AND r.sponsor_id = ?')[0][1]).toEqual([DRIVER_ID, SPONSOR_ID, DRIVER_ID, SPONSOR_ID]);
     expect(db.commit).toHaveBeenCalledTimes(1);
   });
@@ -63,6 +65,7 @@ describe('POST /api/sponsor/orders', () => {
     const res = await agent.post('/api/sponsor/orders').send(body).expect(404);
     expect(res.body.message).toMatch(/not one of your approved drivers/);
     expect(calls('INSERT INTO orders')).toHaveLength(0);
+    expect(calls('INSERT INTO driver_notifications')).toHaveLength(0);
   });
 
   it("names the driver when they can't afford the item", async () => {

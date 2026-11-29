@@ -156,6 +156,19 @@ it('shows and dismisses a suspension notice in the Notifications card, not a ban
   expect(screen.getByText('Your application to Another Sponsor was approved.')).toBeInTheDocument();
 });
 
+it('shows and dismisses order alerts in the Notifications card without a banner', async () => {
+  renderAs('driver', '/', {}, [], { notifications: [
+    { id: 21, type: 'order_placed', sponsorName: 'Acme Trucking', reason: 'Order #42: Hard Drive', createdAt: '2026-11-17T12:00:00.000Z' },
+  ] });
+  expect(await screen.findByText('Order placed with Acme Trucking.')).toBeInTheDocument();
+  const card = screen.getByRole('heading', { name: 'Notifications' }).closest('section');
+  expect(within(card).getByText('Order #42: Hard Drive')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Driver notifications' })).not.toBeInTheDocument();
+  fireEvent.click(within(card).getByRole('button', { name: 'Dismiss order notification from Acme Trucking' }));
+  await waitFor(() => expect(within(card).queryByText('Order #42: Hard Drive')).not.toBeInTheDocument());
+  expect(fetch).toHaveBeenCalledWith('/api/driver/notifications/21/read', { method: 'PATCH', credentials: 'include' });
+});
+
 it('does not create a banner when the only notice is a suspension', async () => {
   renderAs('driver', '/', {}, [], { notifications: [
     { id: 12, type: 'sponsor_suspended', sponsorName: 'Acme Trucking', reason: 'Safety review' },

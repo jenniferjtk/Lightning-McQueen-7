@@ -39,6 +39,7 @@ const checkoutQueries = ({ approved = true, inCatalog = true, address = savedAdd
   ['AND r.sponsor_id = ?', [{ points: String(balance) }]],
   ['UPDATE sponsor_catalog SET stock_quantity', { affectedRows: 1 }],
   ['INSERT INTO orders', { insertId: 42 }],
+  ['INSERT INTO driver_notifications', { affectedRows: 1 }],
 ];
 const order = { sponsorId: SPONSOR_ID, productId: 9, expectedPointCost: COST };
 
@@ -63,6 +64,9 @@ describe('POST /api/orders', () => {
     expect(calls('INSERT INTO orders')[0][1]).toEqual([
       users.driver.user_id, SPONSOR_ID, 9, 'Hard Drive', 64, COST, '1 Main St', 'Clemson', 'SC', '29631', 'USA',
     ]);
+    expect(calls('INSERT INTO driver_notifications')[0][1]).toEqual([users.driver.user_id, SPONSOR_ID, 'Order #42: Hard Drive', users.driver.user_id]);
+    expect(calls('INSERT INTO driver_notifications')[0][0]).toContain('SELECT order_alerts FROM driver_notification_preferences');
+    expect(calls('INSERT INTO driver_notifications')[0][0]).toContain('), 1) = 1');
     expect(calls('UPDATE sponsor_catalog SET stock_quantity')[0][1]).toEqual([SPONSOR_ID, 9]);
     // Balance is read inside the transaction, after the driver row is locked.
     expect(calls('FOR UPDATE')[0][0]).toContain('FROM users WHERE user_id = ?');
@@ -98,6 +102,7 @@ describe('POST /api/orders', () => {
       pointCost: COST,
     });
     expect(calls('INSERT INTO orders')).toHaveLength(0);
+    expect(calls('INSERT INTO driver_notifications')).toHaveLength(0);
     expect(calls('UPDATE sponsor_catalog SET stock_quantity')).toHaveLength(0);
     expect(db.rollback).toHaveBeenCalledTimes(1);
     expect(db.commit).not.toHaveBeenCalled();
@@ -181,6 +186,16 @@ describe('POST /api/orders', () => {
     expect(db.rollback).toHaveBeenCalledTimes(1);
     expect(db.commit).not.toHaveBeenCalled();
     expect(db.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back the order if its notification cannot be saved', async () => {
+    providerReturns(hardDrive);
+    const agent = await signIn(app, users.driver);
+    mockQueries([['INSERT INTO driver_notifications', () => { throw new Error('notification failure'); }], ...checkoutQueries()]);
+
+    await agent.post('/api/orders').send(order).expect(500);
+    expect(db.rollback).toHaveBeenCalledTimes(1);
+    expect(db.commit).not.toHaveBeenCalled();
   });
 
   it('validates the request body', async () => {
