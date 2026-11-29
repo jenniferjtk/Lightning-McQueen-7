@@ -22,6 +22,8 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
   const [filter, setFilter] = useState('all');
   const [decidingId, setDecidingId] = useState(null);
   const [decideError, setDecideError] = useState('');
+  const [rejectingId, setRejectingId] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState('');
 
   useEffect(() => {
     if (preview) {
@@ -49,13 +51,17 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
 
   const decide = async (applicationId, decision) => {
     if (preview) return;
+    if (decision === 'rejected' && !rejectionReason.trim()) {
+      setDecideError('Provide a reason for rejecting the application.');
+      return;
+    }
     setDecidingId(applicationId);
     setDecideError('');
     try {
       const response = await fetch(`/api/applications/${applicationId}/decide`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify(decision === 'rejected' ? { decision, reason: rejectionReason.trim() } : { decision }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Something went wrong.');
@@ -64,6 +70,8 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
           ? { ...application, status: data.status, decided_at: new Date().toISOString() }
           : application
       )));
+      setRejectingId(null);
+      setRejectionReason('');
     } catch (error) {
       setDecideError(error.message);
     } finally {
@@ -145,10 +153,20 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
                             type="button"
                             className="applications-table__decide applications-table__decide--reject"
                             disabled={decidingId === application.application_id}
-                            onClick={() => decide(application.application_id, 'rejected')}
+                            onClick={() => { setRejectingId(application.application_id); setRejectionReason(''); setDecideError(''); }}
                           >
                             Reject
                           </button>}
+                          {!preview && rejectingId === application.application_id && (
+                            <div className="applications-table__rejection">
+                              <label>
+                                Reason for rejection
+                                <textarea value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} maxLength={1000} rows={3} />
+                              </label>
+                              <button type="button" className="applications-table__decide applications-table__decide--reject" disabled={decidingId === application.application_id} onClick={() => decide(application.application_id, 'rejected')}>Confirm rejection</button>
+                              <button type="button" disabled={decidingId === application.application_id} onClick={() => { setRejectingId(null); setRejectionReason(''); setDecideError(''); }}>Cancel</button>
+                            </div>
+                          )}
                         </div>
                       )}
                     </td>

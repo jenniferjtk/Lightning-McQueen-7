@@ -446,6 +446,19 @@ app.get('/api/admin/drivers', requireAdmin, async (req, res) => {
                WHERE a.driver_user_id = u.user_id AND a.status = 'approved'
                ORDER BY COALESCE(a.decided_at, a.submitted_at) DESC, a.application_id DESC
                LIMIT 1) AS sponsor_id,
+              (SELECT COALESCE(SUM(r.pt_value), 0)
+               FROM point_audit_log l
+               JOIN sponsor_rules r ON r.rule_id = l.sponsor_rule_id
+               WHERE l.affected_user_id = u.user_id AND EXISTS (
+                 SELECT 1 FROM driver_applications approved
+                 WHERE approved.driver_user_id = u.user_id AND approved.sponsor_id = r.sponsor_id AND approved.status = 'approved'
+               ))
+              - (SELECT COALESCE(SUM(o.point_cost), 0)
+                 FROM orders o
+                 WHERE o.driver_user_id = u.user_id AND o.status <> 'canceled' AND EXISTS (
+                   SELECT 1 FROM driver_applications approved
+                   WHERE approved.driver_user_id = u.user_id AND approved.sponsor_id = o.sponsor_id AND approved.status = 'approved'
+                 )) AS total_points,
               GROUP_CONCAT(DISTINCT s.name ORDER BY s.name SEPARATOR ', ') AS affiliation
        FROM users u
        LEFT JOIN driver_applications a ON a.driver_user_id = u.user_id AND a.status = 'approved'
@@ -458,6 +471,7 @@ app.get('/api/admin/drivers', requireAdmin, async (req, res) => {
       ...adminDriver(driver),
       sponsorId: driver.sponsor_id ?? null,
       affiliation: driver.affiliation || null,
+      totalPoints: Number(driver.total_points ?? 0),
     })) });
   } catch (error) {
     console.error('Driver list failed:', error.message);
@@ -1011,6 +1025,48 @@ app.delete('/api/admin/sponsors/:sponsorId', requireAdmin, async (req, res) => {
   }
 });
 
+app.get('/api/sponsor/drivers/:driverUserId/preview', requireRole('sponsor'), async (req, res) => {
+  const driverId = Number(req.params.driverUserId);
+  if (!Number.isSafeInteger(driverId) || driverId < 1) {
+    return res.status(400).json({ message: 'Invalid driver account.' });
+  }
+  const sponsorId = req.currentUser.sponsor_id;
+  try {
+    const [drivers] = await pool.execute(
+      `SELECT u.user_id AS id, u.first_name AS firstName, u.last_name AS lastName,
+              u.email, u.created_at AS dateJoined, s.sponsor_id AS sponsorId, s.name AS sponsorName,
+              s.point_conversion_rate AS pointConversionRate,
+              (SELECT COALESCE(SUM(r.pt_value), 0) FROM point_audit_log l
+               JOIN sponsor_rules r ON r.rule_id = l.sponsor_rule_id
+               WHERE l.affected_user_id = u.user_id AND r.sponsor_id = s.sponsor_id)
+              - (SELECT COALESCE(SUM(o.point_cost), 0) FROM orders o
+                 WHERE o.driver_user_id = u.user_id AND o.sponsor_id = s.sponsor_id AND o.status <> 'canceled') AS points
+       FROM driver_applications a
+       JOIN users u ON u.user_id = a.driver_user_id
+       JOIN sponsors s ON s.sponsor_id = a.sponsor_id
+       WHERE a.driver_user_id = ? AND a.sponsor_id = ? AND a.status = 'approved' AND u.role = 'driver'
+       LIMIT 1`,
+      [driverId, sponsorId],
+    );
+    if (!drivers[0]) return res.status(403).json({ message: 'This driver is not in your sponsor program.' });
+    const [entries] = await pool.execute(
+      `SELECT l.log_id AS id, COALESCE(NULLIF(l.comment, ''), r.description) AS label,
+              r.pt_value AS amount, DATE_FORMAT(l.timestamp, '%b %e, %Y') AS date
+       FROM point_audit_log l JOIN sponsor_rules r ON r.rule_id = l.sponsor_rule_id
+       WHERE l.affected_user_id = ? AND r.sponsor_id = ?
+       ORDER BY l.timestamp DESC, l.log_id DESC LIMIT 20`,
+      [driverId, sponsorId],
+    );
+    return res.json({
+      driver: { ...drivers[0], points: Number(drivers[0].points) },
+      entries: entries.map((entry) => ({ ...entry, amount: Number(entry.amount) })),
+    });
+  } catch (error) {
+    console.error('Sponsor driver preview failed:', error.message);
+    return res.status(500).json({ message: 'Unable to load this driver preview.' });
+  }
+});
+
 app.get('/api/sponsor/drivers', async (req, res) => {
   if (!req.session.userId) return res.status(401).json({ message: 'Not authenticated.' });
   try {
@@ -1067,6 +1123,7 @@ app.get('/api/sponsor/drivers', async (req, res) => {
 app.post('/api/sponsor/drivers/:driverUserId/suspend', requireRole('sponsor'), async (req, res) => {
   const driverUserId = Number(req.params.driverUserId);
   const durationHours = Number(req.body?.durationHours);
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
 
   if (!Number.isSafeInteger(driverUserId) || driverUserId < 1) {
     return res.status(400).json({ message: 'Choose a valid driver.' });
@@ -1074,40 +1131,74 @@ app.post('/api/sponsor/drivers/:driverUserId/suspend', requireRole('sponsor'), a
   if (!Number.isFinite(durationHours) || durationHours < 0 || durationHours > 8760) {
     return res.status(400).json({ message: 'Suspend the driver for between 1 hour and 365 days.' });
   }
+  if (durationHours > 0 && (!reason || reason.length > 1000)) {
+    return res.status(400).json({ message: 'Provide a suspension reason of 1 to 1000 characters.' });
+  }
 
+  let connection;
   try {
-    const [approved] = await pool.execute(
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [approved] = await connection.execute(
       "SELECT application_id FROM driver_applications WHERE driver_user_id = ? AND sponsor_id = ? AND status = 'approved'",
       [driverUserId, req.currentUser.sponsor_id],
     );
-    if (!approved[0]) return res.status(403).json({ message: 'This driver is not in your sponsor program.' });
+    if (!approved[0]) {
+      await connection.rollback();
+      return res.status(403).json({ message: 'This driver is not in your sponsor program.' });
+    }
 
     if (durationHours === 0) {
-      const [result] = await pool.execute(
+      const [result] = await connection.execute(
         "UPDATE users SET account_status = 'active', suspended_until = NULL WHERE user_id = ? AND role = 'driver'",
         [driverUserId],
       );
-      if (!result.affectedRows) return res.status(404).json({ message: 'Driver account not found.' });
+      if (!result.affectedRows) {
+        await connection.rollback();
+        return res.status(404).json({ message: 'Driver account not found.' });
+      }
+      await connection.commit();
       return res.json({ suspended: false, message: 'Driver account re-enabled.' });
     }
 
-    const [result] = await pool.execute(
+    const [result] = await connection.execute(
       `UPDATE users
          SET account_status = 'suspended', suspended_until = DATE_ADD(NOW(), INTERVAL ? HOUR)
        WHERE user_id = ? AND role = 'driver'`,
       [durationHours, driverUserId],
     );
-    if (!result.affectedRows) return res.status(404).json({ message: 'Driver account not found.' });
+    if (!result.affectedRows) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'Driver account not found.' });
+    }
 
     const suspendedUntil = new Date(Date.now() + durationHours * 60 * 60 * 1000).toISOString();
+    const [preferences] = await connection.execute(
+      'SELECT sponsor_messages FROM driver_notification_preferences WHERE driver_user_id = ?',
+      [driverUserId],
+    );
+    if (!preferences[0] || Number(preferences[0].sponsor_messages) === 1) {
+      await connection.execute(
+        `INSERT INTO driver_notifications
+           (driver_user_id, sponsor_id, notification_type, reason, suspended_until)
+         VALUES (?, ?, 'sponsor_suspended', ?, DATE_ADD(NOW(), INTERVAL ? HOUR))`,
+        [driverUserId, req.currentUser.sponsor_id, reason, durationHours],
+      );
+    }
+    await connection.commit();
     return res.json({
       suspended: true,
       suspendedUntil,
       message: `Driver account suspended until ${new Date(suspendedUntil).toLocaleString()}.`,
     });
   } catch (error) {
+    if (connection) {
+      try { await connection.rollback(); } catch { /* Preserve the original failure. */ }
+    }
     console.error('Driver suspension failed:', error.message);
     return res.status(500).json({ message: 'Unable to update the driver account status.' });
+  } finally {
+    connection?.release();
   }
 });
 
@@ -1362,38 +1453,65 @@ app.patch('/api/applications/:applicationId/decide', requireRole('sponsor'), asy
   if (!['approved', 'rejected'].includes(decision)) {
     return res.status(400).json({ message: 'Decision must be "approved" or "rejected".' });
   }
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (decision === 'rejected' && (!reason || reason.length > 1000)) {
+    return res.status(400).json({ message: 'Provide a rejection reason of 1 to 1000 characters.' });
+  }
 
+  let connection;
   try {
-    const [rows] = await pool.execute(
-      'SELECT sponsor_id, driver_user_id, status FROM driver_applications WHERE application_id = ?',
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(
+      'SELECT sponsor_id, driver_user_id, status FROM driver_applications WHERE application_id = ? FOR UPDATE',
       [req.params.applicationId],
     );
-    if (!rows[0]) return res.status(404).json({ message: 'No application found with that id.' });
+    if (!rows[0]) {
+      await connection.rollback();
+      return res.status(404).json({ message: 'No application found with that id.' });
+    }
     if (Number(rows[0].sponsor_id) !== Number(req.currentUser.sponsor_id)) {
+      await connection.rollback();
       return res.status(403).json({ message: 'This application belongs to a different sponsor.' });
     }
     if (rows[0].status !== 'pending') {
+      await connection.rollback();
       return res.status(409).json({ message: `Cannot decide an application with status "${rows[0].status}".` });
     }
 
     // status = 'pending' in the WHERE guards against a withdraw or second
     // decision landing between the SELECT above and this UPDATE.
-    const [result] = await pool.execute(
+    const [result] = await connection.execute(
       "UPDATE driver_applications SET status = ?, decided_at = NOW() WHERE application_id = ? AND status = 'pending'",
       [decision, req.params.applicationId],
     );
-    if (result.affectedRows === 0) return res.status(409).json({ message: 'Application is no longer pending.' });
+    if (result.affectedRows === 0) {
+      await connection.rollback();
+      return res.status(409).json({ message: 'Application is no longer pending.' });
+    }
     if (decision === 'approved') {
-      await pool.execute(
+      await connection.execute(
         `INSERT INTO driver_notifications (driver_user_id, sponsor_id, notification_type)
          VALUES (?, ?, 'application_approved')`,
         [rows[0].driver_user_id, rows[0].sponsor_id],
       );
+    } else {
+      await connection.execute(
+        `INSERT INTO driver_notifications (driver_user_id, sponsor_id, notification_type, reason)
+         VALUES (?, ?, 'application_rejected', ?)`,
+        [rows[0].driver_user_id, rows[0].sponsor_id, reason],
+      );
     }
+    await connection.commit();
     return res.json({ application_id: Number(req.params.applicationId), status: decision });
   } catch (error) {
+    if (connection) {
+      try { await connection.rollback(); } catch { /* Preserve the original failure. */ }
+    }
     console.error('Application decision failed:', error.message);
     return res.status(500).json({ message: 'Unable to save your decision.' });
+  } finally {
+    connection?.release();
   }
 });
 
@@ -2291,10 +2409,12 @@ app.get('/api/driver/notifications', requireRole('driver'), async (req, res) => 
   try {
     const [rows] = await pool.execute(
       `SELECT n.notification_id AS id, n.notification_type AS type, n.created_at AS createdAt,
+              n.reason AS reason, n.suspended_until AS suspendedUntil,
               s.name AS sponsorName
        FROM driver_notifications n
        JOIN sponsors s ON s.sponsor_id = n.sponsor_id
-       WHERE n.driver_user_id = ? AND n.read_at IS NULL
+       WHERE n.driver_user_id = ?
+         AND n.read_at IS NULL
        ORDER BY n.created_at DESC, n.notification_id DESC`,
       [req.currentUser.user_id],
     );
@@ -2318,6 +2438,47 @@ app.patch('/api/driver/notifications/:notificationId/read', requireRole('driver'
   } catch (error) {
     console.error('Driver notification update failed:', error.message);
     return res.status(500).json({ message: 'Unable to update your notification.' });
+  }
+});
+
+app.get('/api/driver/notification-preferences', requireRole('driver'), async (req, res) => {
+  try {
+    const [rows] = await pool.execute(
+      'SELECT point_changes, order_alerts, sponsor_messages FROM driver_notification_preferences WHERE driver_user_id = ?',
+      [req.currentUser.user_id],
+    );
+    const preferences = rows[0];
+    return res.json({ preferences: {
+      pointAlerts: preferences ? Boolean(preferences.point_changes) : true,
+      orderAlerts: preferences ? Boolean(preferences.order_alerts) : true,
+      sponsorAlerts: preferences ? Boolean(preferences.sponsor_messages) : true,
+    } });
+  } catch (error) {
+    console.error('Notification preferences lookup failed:', error.message);
+    return res.status(500).json({ message: 'Unable to load notification preferences.' });
+  }
+});
+
+app.put('/api/driver/notification-preferences', requireRole('driver'), async (req, res) => {
+  const { pointAlerts, orderAlerts, sponsorAlerts } = req.body || {};
+  if ([pointAlerts, orderAlerts, sponsorAlerts].some((value) => typeof value !== 'boolean')) {
+    return res.status(400).json({ message: 'Choose on or off for each notification preference.' });
+  }
+  try {
+    await pool.execute(
+      `INSERT INTO driver_notification_preferences
+         (driver_user_id, point_changes, order_alerts, sponsor_messages)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         point_changes = VALUES(point_changes),
+         order_alerts = VALUES(order_alerts),
+         sponsor_messages = VALUES(sponsor_messages)`,
+      [req.currentUser.user_id, pointAlerts, orderAlerts, sponsorAlerts],
+    );
+    return res.json({ preferences: { pointAlerts, orderAlerts, sponsorAlerts } });
+  } catch (error) {
+    console.error('Notification preferences update failed:', error.message);
+    return res.status(500).json({ message: 'Unable to save notification preferences.' });
   }
 });
 
@@ -2526,6 +2687,7 @@ app.get('/api/sponsors/:sponsorId/catalog', requireRole('driver', 'sponsor', 'ad
       `SELECT p.product_id, p.title, p.price, p.description, p.category, p.image_url, sc.category_tag, sc.stock_quantity
        FROM sponsor_catalog sc
        JOIN cached_products p ON p.product_id = sc.product_id
+       JOIN sponsors s ON s.sponsor_id = sc.sponsor_id
        WHERE sc.sponsor_id = ?
        ORDER BY COALESCE(sc.category_tag, p.category), p.title`,
       [req.catalogSponsorId],
@@ -2650,7 +2812,7 @@ app.get('/api/sponsors/:sponsorId/catalog/:productId/live', requireRole('driver'
 
     const live = await fetchProduct(productId);
     if (!live) {
-      return res.json({ available: false, cachedPrice: Number(rows[0].price), product: null, priceChanged: false });
+      return { available: false, cachedPrice: Number(rows[0].price), product: null, priceChanged: false };
     }
     await pool.execute(
       `UPDATE cached_products SET title = ?, price = ?, description = ?, category = ?, image_url = ?
@@ -2938,6 +3100,7 @@ app.post('/api/sponsor/orders', requireRole('sponsor'), async (req, res) => {
     const { status, body } = await placeOrder({ driverId, sponsorId, ...request, onBehalfOf: driverName });
     return res.status(status).json(status === 201 ? { ...body, driver: { id: driverId, name: driverName } } : body);
   } catch (error) {
+
     return sendCatalogError(res, error, 'On-behalf checkout failed', 'Unable to place this order.');
   }
 });

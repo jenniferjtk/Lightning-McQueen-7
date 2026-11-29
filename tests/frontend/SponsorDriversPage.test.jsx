@@ -20,6 +20,67 @@ const drivers = [
   { id: 3, firstName: 'Casey', lastName: 'Driver', email: 'casey@example.com', points: 60, sponsorName: 'Roadrunner Logistics', status: 'approved', submittedAt: '2026-10-05T12:00:00Z', decidedAt: '2026-10-06T12:00:00Z' },
 ];
 
+it('shows the sponsor catalog in driver view without driver actions', async () => {
+  const fetchMock = vi.fn(async (url) => {
+    if (url === '/api/sponsor-rules') return { ok: true, json: async () => ({ rules: [] }) };
+    if (url === '/api/sponsor/drivers/1/preview') return { ok: true, json: async () => ({
+      driver: { id: 1, firstName: 'Dana', lastName: 'Driver', sponsorId: 10, sponsorName: 'Roadrunner Logistics', points: 25 },
+      entries: [],
+    }) };
+    if (url === '/api/sponsors/10/catalog') return { ok: true, json: async () => ({
+      sponsorName: 'Roadrunner Logistics', pointBalance: null,
+      products: [{ productId: 5, title: 'Travel mug', price: 10, pointCost: 20, category: 'Travel', description: 'Insulated mug', stockQuantity: 3 }],
+    }) };
+    return { ok: true, json: async () => ({ sponsorLinked: true, drivers }) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<SponsorDriversPage user={{ role: 'sponsor', sponsorId: 10 }} />);
+
+  const table = await screen.findByRole('table');
+  fireEvent.click(within(table).getByRole('button', { name: 'View Dana Driver as driver' }));
+  await screen.findByRole('main', { name: 'Driver dashboard preview' });
+  fireEvent.click(screen.getByRole('button', { name: 'Catalog' }));
+  expect(await screen.findByRole('heading', { name: 'Travel mug' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Your point balance')).toHaveTextContent('25 pts');
+  expect(fetchMock).toHaveBeenCalledWith('/api/sponsors/10/catalog', { credentials: 'include' });
+  expect(fetchMock).not.toHaveBeenCalledWith('/api/driver/shipping-address', expect.anything());
+  expect(fetchMock).not.toHaveBeenCalledWith('/api/orders', expect.anything());
+  expect(screen.queryByRole('button', { name: /favorite/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Shipping address' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Order history' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'View details for Travel mug' }));
+  expect(screen.getByText('Insulated mug')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /redeem|place order/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Exit preview' }));
+  expect(await screen.findByRole('table')).toBeInTheDocument();
+});
+
+it('opens and exits a specific driver view with sponsor-scoped points', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url === '/api/sponsor-rules') return { ok: true, json: async () => ({ rules: [{ rule_id: 7, sponsor_id: 10, pt_value: 20, description: 'Safe driving', frequency: 'one-time' }] }) };
+    if (url === '/api/sponsor/drivers/1/preview') return { ok: true, json: async () => ({
+      driver: { id: 1, firstName: 'Dana', lastName: 'Driver', sponsorId: 10, sponsorName: 'Roadrunner Logistics', points: 25 },
+      entries: [{ id: 7, label: 'Safe driving', amount: 20, date: 'Nov 1, 2026' }],
+    }) };
+    return { ok: true, json: async () => ({ sponsorLinked: true, drivers }) };
+  }));
+  render(<SponsorDriversPage user={{ role: 'sponsor', sponsorId: 10 }} />);
+
+  const table = await screen.findByRole('table');
+  fireEvent.click(within(table).getByRole('button', { name: 'View Dana Driver as driver' }));
+  const dashboard = await screen.findByRole('main', { name: 'Driver dashboard preview' });
+  expect(dashboard).toHaveTextContent('25');
+  expect(dashboard).toHaveTextContent('Safe driving');
+  expect(fetch).toHaveBeenCalledWith('/api/sponsor/drivers/1/preview', { credentials: 'include' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Point rules' }));
+  expect(await screen.findByText('Safe driving')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /add rule/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Exit preview' }));
+  expect(await screen.findByRole('table')).toBeInTheDocument();
+});
+
 it('loads sponsor drivers, searches by full name, and sorts by name or points', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true,
@@ -293,12 +354,32 @@ it('lets a sponsor suspend a driver for a chosen duration', async () => {
 
   const application = screen.getByRole('region', { name: 'Driver application' });
   fireEvent.change(within(application).getByLabelText('Suspend duration'), { target: { value: '48' } });
+  fireEvent.change(within(application).getByLabelText('Suspension reason'), { target: { value: 'Safety review' } });
   fireEvent.click(within(application).getByRole('button', { name: 'Suspend account' }));
 
   expect(await within(application).findByRole('status')).toHaveTextContent('Driver account suspended until');
   expect(fetch).toHaveBeenCalledWith('/api/sponsor/drivers/2/suspend', expect.objectContaining({
     method: 'POST',
-    body: JSON.stringify({ durationHours: 48 }),
+    body: JSON.stringify({ durationHours: 48, reason: 'Safety review' }),
+  }));
+});
+
+it('re-enables a suspended driver without asking for a reason', async () => {
+  const fetchMock = vi.fn(async (url) => {
+    if (url === '/api/sponsor-rules') return { ok: true, json: async () => ({ rules: [] }) };
+    if (url === '/api/sponsor/drivers/2/suspend') return { ok: true, json: async () => ({ suspended: false, message: 'Driver account re-enabled.' }) };
+    return { ok: true, json: async () => ({ sponsorLinked: true, drivers: drivers.map((driver) => ({ ...driver, account_status: 'suspended' })) }) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<SponsorDriversPage user={{ sponsorId: 10 }} />);
+
+  const table = await screen.findByRole('table');
+  fireEvent.click(within(table).getAllByRole('button', { name: 'Re-enable' })[0]);
+  const application = screen.getByRole('region', { name: 'Driver application' });
+  fireEvent.click(within(application).getByRole('button', { name: 'Re-enable account' }));
+  expect(await within(application).findByRole('status')).toHaveTextContent('Driver account re-enabled.');
+  expect(fetchMock).toHaveBeenCalledWith('/api/sponsor/drivers/2/suspend', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ durationHours: 0, reason: '' }),
   }));
 });
 

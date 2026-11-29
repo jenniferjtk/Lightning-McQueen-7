@@ -10,6 +10,41 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
+describe('sponsor driver preview', () => {
+  it('requires authentication', async () => {
+    await request(app).get('/api/sponsor/drivers/1/preview').expect(401);
+  });
+
+  it('restricts balances and point changes to the signed-in sponsor', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([
+      roleLookup,
+      ['FROM driver_applications a', [{ id: 1, firstName: 'Dana', lastName: 'Driver', sponsorId: 10, sponsorName: 'Acme', points: '42' }]],
+      ['FROM point_audit_log l JOIN sponsor_rules r', [{ id: 7, label: 'Safe driving', amount: '42', date: 'Nov 1, 2026' }]],
+    ]);
+
+    const response = await agent.get('/api/sponsor/drivers/1/preview').expect(200);
+    expect(response.body.driver.points).toBe(42);
+    expect(response.body.entries).toEqual([{ id: 7, label: 'Safe driving', amount: 42, date: 'Nov 1, 2026' }]);
+    expect(db.execute.mock.calls[1][1]).toEqual([1, 10]);
+    expect(db.execute.mock.calls[1][0]).toContain("a.status = 'approved'");
+    expect(db.execute.mock.calls[1][0]).toContain('r.sponsor_id = s.sponsor_id');
+    expect(db.execute.mock.calls[1][0]).toContain('o.sponsor_id = s.sponsor_id');
+    expect(db.execute.mock.calls[2][1]).toEqual([1, 10]);
+  });
+
+  it('rejects drivers outside the sponsor program and non-sponsor users', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([roleLookup, ['FROM driver_applications a', []]]);
+    await agent.get('/api/sponsor/drivers/4/preview').expect(403);
+    expect(db.execute).toHaveBeenCalledTimes(2);
+
+    const driverAgent = await signIn(app, users.driver);
+    mockQueries([roleLookup]);
+    await driverAgent.get('/api/sponsor/drivers/1/preview').expect(403);
+  });
+});
+
 describe('sponsor driver list', () => {
   it('requires authentication', async () => {
     await request(app).get('/api/sponsor/drivers').expect(401);
@@ -191,6 +226,74 @@ describe('sponsor driver redemption history', () => {
 
     await agent.get('/api/sponsor/drivers/4/orders').expect(403);
     expect(db.execute).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('sponsor account suspension', () => {
+  it('records a reasoned suspension notification when sponsor alerts are enabled', async () => {
+    const agent = await signIn(app, users.sponsor);
+    db.commit.mockClear();
+    mockQueries([
+      roleLookup,
+      ['SELECT application_id FROM driver_applications', [{ application_id: 44 }]],
+      ["SET account_status = 'suspended'", { affectedRows: 1 }],
+      ['SELECT sponsor_messages FROM driver_notification_preferences', [{ sponsor_messages: 1 }]],
+      ['INSERT INTO driver_notifications', { insertId: 9 }],
+    ]);
+    await agent.post('/api/sponsor/drivers/1/suspend').send({ durationHours: 24, reason: '  Safety review  ' }).expect(200);
+    expect(db.execute).toHaveBeenCalledWith(expect.stringContaining("'sponsor_suspended'"), [1, 10, 'Safety review', 24]);
+    expect(db.commit).toHaveBeenCalledOnce();
+  });
+
+  it('does not create a suspension notification when sponsor alerts are disabled', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([
+      roleLookup,
+      ['SELECT application_id FROM driver_applications', [{ application_id: 44 }]],
+      ["SET account_status = 'suspended'", { affectedRows: 1 }],
+      ['SELECT sponsor_messages FROM driver_notification_preferences', [{ sponsor_messages: '0' }]],
+    ]);
+    await agent.post('/api/sponsor/drivers/1/suspend').send({ durationHours: 24, reason: 'Safety review' }).expect(200);
+    expect(db.execute.mock.calls.some(([sql]) => sql.includes('INSERT INTO driver_notifications'))).toBe(false);
+  });
+
+  it('rolls back a suspension if its notification cannot be saved', async () => {
+    const agent = await signIn(app, users.sponsor);
+    db.rollback.mockClear();
+    mockQueries([
+      roleLookup,
+      ['SELECT application_id FROM driver_applications', [{ application_id: 44 }]],
+      ["SET account_status = 'suspended'", { affectedRows: 1 }],
+      ['SELECT sponsor_messages FROM driver_notification_preferences', [{ sponsor_messages: 1 }]],
+      ['INSERT INTO driver_notifications', () => { throw new Error('Database error'); }],
+    ]);
+    await agent.post('/api/sponsor/drivers/1/suspend').send({ durationHours: 24, reason: 'Safety review' }).expect(500);
+    expect(db.rollback).toHaveBeenCalledOnce();
+  });
+
+  it('re-enables an approved driver without a suspension reason', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([
+      roleLookup,
+      ['SELECT application_id FROM driver_applications', [{ application_id: 44 }]],
+      ["UPDATE users SET account_status = 'active'", { affectedRows: 1 }],
+    ]);
+    await agent.post('/api/sponsor/drivers/1/suspend').send({ durationHours: 0, reason: '' })
+      .expect(200, { suspended: false, message: 'Driver account re-enabled.' });
+    expect(db.execute).toHaveBeenCalledWith(expect.stringContaining("SET account_status = 'active'"), [1]);
+  });
+
+  it('still requires a reason for a new suspension', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([roleLookup]);
+    await agent.post('/api/sponsor/drivers/1/suspend').send({ durationHours: 24, reason: '' }).expect(400);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-enable a driver outside the sponsor program', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([roleLookup, ['SELECT application_id FROM driver_applications', []]]);
+    await agent.post('/api/sponsor/drivers/4/suspend').send({ durationHours: 0 }).expect(403);
   });
 });
 

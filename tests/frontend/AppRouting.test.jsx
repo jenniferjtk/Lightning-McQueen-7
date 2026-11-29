@@ -124,16 +124,44 @@ it('shows read-only point rules in sponsor tabs on the driver point page', async
   expect(screen.queryByText('Safe driving bonus')).not.toBeInTheDocument();
 });
 
-it('shows and dismisses approval and dropped-sponsor notifications', async () => {
+it('shows and dismisses approval, rejection, and dropped-sponsor notifications', async () => {
   renderAs('driver', '/', {}, [], { notifications: [
     { id: 9, type: 'application_approved', sponsorName: 'Acme Trucking' },
     { id: 10, type: 'sponsor_dropped', sponsorName: 'Roadrunner Logistics' },
+    { id: 11, type: 'application_rejected', sponsorName: 'Example Sponsor', reason: 'Missing documents' },
   ] });
 
   expect(await screen.findByText('Your application to Acme Trucking was approved.')).toBeInTheDocument();
   expect(screen.getByText('Roadrunner Logistics has ended your sponsor affiliation.')).toBeInTheDocument();
+  expect(screen.getByText('Your application to Example Sponsor was rejected. Reason: Missing documents')).toBeInTheDocument();
   fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss notification' })[0]);
   await waitFor(() => expect(screen.queryByText('Your application to Acme Trucking was approved.')).not.toBeInTheDocument());
+});
+
+it('shows and dismisses a suspension notice in the Notifications card, not a banner', async () => {
+  const createdAt = '2026-11-17T12:00:00.000Z';
+  renderAs('driver', '/', {}, [], { notifications: [
+    { id: 12, type: 'sponsor_suspended', sponsorName: 'Acme Trucking', reason: 'Safety review', createdAt },
+    { id: 13, type: 'application_approved', sponsorName: 'Another Sponsor' },
+  ] });
+  const notice = await screen.findByText('Acme Trucking suspended your account.');
+  const card = screen.getByRole('heading', { name: 'Notifications' }).closest('section');
+  expect(card).toContainElement(notice);
+  expect(within(card).getByText(new Date(createdAt).toLocaleString())).toBeInTheDocument();
+  expect(within(card).getByText('Reason: Safety review')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Driver notifications' })).queryByText(/suspended your account/)).not.toBeInTheDocument();
+  fireEvent.click(within(card).getByRole('button', { name: 'Dismiss suspension notification from Acme Trucking' }));
+  await waitFor(() => expect(within(card).queryByText('Acme Trucking suspended your account.')).not.toBeInTheDocument());
+  expect(fetch).toHaveBeenCalledWith('/api/driver/notifications/12/read', { method: 'PATCH', credentials: 'include' });
+  expect(screen.getByText('Your application to Another Sponsor was approved.')).toBeInTheDocument();
+});
+
+it('does not create a banner when the only notice is a suspension', async () => {
+  renderAs('driver', '/', {}, [], { notifications: [
+    { id: 12, type: 'sponsor_suspended', sponsorName: 'Acme Trucking', reason: 'Safety review' },
+  ] });
+  expect(await screen.findByText('Acme Trucking suspended your account.')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Driver notifications' })).not.toBeInTheDocument();
 });
 
 it('notifies a driver when a favorited out-of-stock item returns to stock', async () => {

@@ -39,6 +39,12 @@ function readLocalJson(key, fallback) {
   }
 }
 
+function formatNotificationDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+}
+
 const emptyDriver = {
   name: '',
   dateJoined: '',
@@ -276,6 +282,8 @@ export default function App() {
 
   const previewUser = previewRole ? { ...user, role: previewRole } : user;
   const driver = { ...emptyDriver, ...driverData };
+  const suspensionNotifications = driverNotifications.filter((notification) => notification.type === 'sponsor_suspended');
+  const bannerNotifications = driverNotifications.filter((notification) => notification.type !== 'sponsor_suspended');
   const dashboardSponsorId = driver.sponsors.some((sponsor) => Number(sponsor.id) === Number(selectedDashboardSponsorId))
     ? selectedDashboardSponsorId
     : driver.sponsors[0]?.id ?? null;
@@ -335,13 +343,15 @@ export default function App() {
         }}
       />
 
-      {user.role === 'driver' && (driverNotifications.length > 0 || restockNotifications.length > 0) && (
+      {user.role === 'driver' && (bannerNotifications.length > 0 || restockNotifications.length > 0) && (
         <section className="driver-notifications" aria-label="Driver notifications" aria-live="polite">
-          {driverNotifications.map((notification) => (
-            <div className={notification.type === 'sponsor_dropped' ? 'driver-notification driver-notification--warning' : 'driver-notification'} key={`application-${notification.id}`}>
+          {bannerNotifications.map((notification) => (
+            <div className={notification.type === 'application_approved' ? 'driver-notification' : 'driver-notification driver-notification--warning'} key={`application-${notification.id}`}>
               <p>{notification.type === 'application_approved'
                 ? `Your application to ${notification.sponsorName} was approved.`
-                : `${notification.sponsorName} has ended your sponsor affiliation.`}</p>
+                : notification.type === 'application_rejected'
+                  ? `Your application to ${notification.sponsorName} was rejected.${notification.reason ? ` Reason: ${notification.reason}` : ''}`
+                  : `${notification.sponsorName} has ended your sponsor affiliation.`}</p>
               <button type="button" aria-label="Dismiss notification" onClick={() => dismissDriverNotification(notification.id)}>Dismiss</button>
             </div>
           ))}
@@ -497,10 +507,20 @@ export default function App() {
                   <section className="card balance-notifications-card">
                     <h2 className="card__title">Notifications</h2>
 
-                    {driver.balanceNotifications.length === 0 ? (
+                    {driver.balanceNotifications.length === 0 && suspensionNotifications.length === 0 ? (
                       <p className="balance-notifications-card__empty">Your balance updates will appear here.</p>
                     ) : (
                       <ul className="balance-notifications-card__list">
+                        {suspensionNotifications.map((notification) => (
+                          <li key={`suspension-${notification.id}`} className="balance-notifications-card__item">
+                            <div>
+                              <p className="balance-notifications-card__label">{notification.sponsorName} suspended your account.</p>
+                              {notification.reason && <p className="balance-notifications-card__label">Reason: {notification.reason}</p>}
+                              {formatNotificationDate(notification.createdAt) && <p className="balance-notifications-card__date">{formatNotificationDate(notification.createdAt)}</p>}
+                            </div>
+                            <button type="button" className="balance-notifications-card__dismiss" aria-label={`Dismiss suspension notification from ${notification.sponsorName}`} onClick={() => dismissDriverNotification(notification.id)}>Dismiss</button>
+                          </li>
+                        ))}
                         {driver.balanceNotifications.map((entry) => (
                           <li key={entry.id} className="balance-notifications-card__item">
                             <div>

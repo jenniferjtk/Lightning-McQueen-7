@@ -58,6 +58,39 @@ describe('driver applications', () => {
 });
 
 describe('sponsor decisions', () => {
+  it('requires a rejection reason', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([roleLookup]);
+    await agent.patch('/api/applications/5/decide').send({ decision: 'rejected', reason: ' ' }).expect(400);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a rejection notification with the trimmed reason', async () => {
+    const agent = await signIn(app, users.sponsor);
+    mockQueries([
+      roleLookup,
+      ['FROM driver_applications WHERE application_id = ?', [{ sponsor_id: 10, driver_user_id: 1, status: 'pending' }]],
+      ['UPDATE driver_applications', { affectedRows: 1 }],
+      ['INSERT INTO driver_notifications', { insertId: 1 }],
+    ]);
+    await agent.patch('/api/applications/5/decide').send({ decision: 'rejected', reason: '  Missing documents  ' }).expect(200);
+    expect(db.execute).toHaveBeenCalledWith(expect.stringContaining("'application_rejected'"), [1, 10, 'Missing documents']);
+    expect(db.commit).toHaveBeenCalled();
+  });
+
+  it('rolls back the decision when the notification cannot be saved', async () => {
+    const agent = await signIn(app, users.sponsor);
+    db.rollback.mockClear();
+    mockQueries([
+      roleLookup,
+      ['FROM driver_applications WHERE application_id = ?', [{ sponsor_id: 10, driver_user_id: 1, status: 'pending' }]],
+      ['UPDATE driver_applications', { affectedRows: 1 }],
+      ['INSERT INTO driver_notifications', () => { throw new Error('Database error'); }],
+    ]);
+    await agent.patch('/api/applications/5/decide').send({ decision: 'rejected', reason: 'Missing documents' }).expect(500);
+    expect(db.rollback).toHaveBeenCalled();
+  });
+
   it('rejects decisions other than approved or rejected', async () => {
     const agent = await signIn(app, users.sponsor);
     mockQueries([roleLookup]);

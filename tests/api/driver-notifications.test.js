@@ -11,6 +11,27 @@ beforeEach(() => {
 });
 
 describe('driver notifications', () => {
+  it('does not expose notifications while the account is actively suspended', async () => {
+    const agent = await signIn(app, users.driver);
+    const suspended = { ...users.driver, account_status: 'suspended', suspended_until: '2099-01-01T00:00:00.000Z' };
+    mockQueries([
+      ['UPDATE users', { affectedRows: 0 }],
+      ['FROM users WHERE user_id = ?', [suspended]],
+    ]);
+    await agent.get('/api/driver/notifications').expect(403);
+    expect(db.execute.mock.calls.some(([sql]) => sql.includes('FROM driver_notifications n'))).toBe(false);
+  });
+
+  it('returns a suspension notice after early re-enable, without waiting for its original end time', async () => {
+    const agent = await signIn(app, users.driver);
+    const notice = { id: 9, type: 'sponsor_suspended', sponsorName: 'Acme', reason: 'Safety review', suspendedUntil: '2099-01-01T00:00:00.000Z' };
+    mockQueries([roleLookup, ['FROM driver_notifications n', [notice]]]);
+    const response = await agent.get('/api/driver/notifications').expect(200);
+    expect(response.body.notifications).toEqual([notice]);
+    const query = db.execute.mock.calls.find(([sql]) => sql.includes('FROM driver_notifications n'))[0];
+    expect(query).not.toContain('n.suspended_until <= NOW()');
+  });
+
   it('lists unread notifications for only the signed-in driver', async () => {
     const agent = await signIn(app, users.driver);
     mockQueries([

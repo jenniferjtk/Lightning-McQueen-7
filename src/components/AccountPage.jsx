@@ -31,6 +31,15 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
   const [shippingSaving, setShippingSaving] = useState(false);
   const [shippingMessage, setShippingMessage] = useState('');
   const [shippingError, setShippingError] = useState('');
+  const [notificationPreferences, setNotificationPreferences] = useState({
+    orderAlerts: true,
+    sponsorAlerts: true,
+    pointAlerts: true,
+  });
+  const [notificationLoading, setNotificationLoading] = useState(false);
+  const [notificationSaving, setNotificationSaving] = useState(false);
+  const [notificationMessage, setNotificationMessage] = useState('');
+  const [notificationError, setNotificationError] = useState('');
 
   // Phone isn't part of the login session's user, so keep whatever the
   // account lookup below loaded when the user object changes.
@@ -108,10 +117,39 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
     return () => { cancelled = true; };
   }, [isSponsor]);
 
+  useEffect(() => {
+    if (!isDriver || readOnly) return undefined;
+    let cancelled = false;
+    setNotificationLoading(true);
+    setNotificationError('');
+    fetch('/api/driver/notification-preferences', { credentials: 'include' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Unable to load notification preferences.');
+        return data.preferences;
+      })
+      .then((preferences) => {
+        if (!cancelled && preferences) setNotificationPreferences({
+          orderAlerts: preferences.orderAlerts !== false,
+          sponsorAlerts: preferences.sponsorAlerts !== false,
+          pointAlerts: preferences.pointAlerts !== false,
+        });
+      })
+      .catch((error) => { if (!cancelled) setNotificationError(error.message); })
+      .finally(() => { if (!cancelled) setNotificationLoading(false); });
+    return () => { cancelled = true; };
+  }, [isDriver, readOnly, user?.id]);
+
   const updateField = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
     setSaved(false);
+  };
+
+  const updateNotificationPreference = (event) => {
+    const { name, checked } = event.target;
+    setNotificationPreferences((current) => ({ ...current, [name]: checked }));
+    setNotificationMessage('');
   };
 
   // Saves to the server first; the page only says "Account updated." once
@@ -168,12 +206,6 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
     }
   };
 
-  const updatePasswordField = (event) => {
-    const { name, value } = event.target;
-    setPasswordForm((current) => ({ ...current, [name]: value }));
-    setPasswordMessage('');
-  };
-
   const changePassword = async (event) => {
     event.preventDefault();
     setPasswordMessage('');
@@ -204,6 +236,29 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
       setPasswordMessage(error.message);
     } finally {
       setPasswordSaving(false);
+    }
+  };
+
+  const saveNotificationPreferences = async (event) => {
+    event.preventDefault();
+    setNotificationSaving(true);
+    setNotificationMessage('');
+    setNotificationError('');
+    try {
+      const response = await fetch('/api/driver/notification-preferences', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(notificationPreferences),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Unable to save notification preferences.');
+      setNotificationPreferences(data.preferences);
+      setNotificationMessage('Notification preferences saved.');
+    } catch (error) {
+      setNotificationError(error.message);
+    } finally {
+      setNotificationSaving(false);
     }
   };
 
@@ -267,6 +322,17 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
             >
               Points
             </button>
+            {!readOnly && <button
+              id="notifications-tab"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'notifications'}
+              aria-controls="notifications-panel"
+              className={activeTab === 'notifications' ? 'account-tabs__tab account-tabs__tab--active' : 'account-tabs__tab'}
+              onClick={() => setActiveTab('notifications')}
+            >
+              Notifications
+            </button>}
             </>}
           </div>}
 
@@ -321,7 +387,7 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
                   type="password"
                   name="currentPassword"
                   value={passwordForm.currentPassword}
-                  onChange={updatePasswordField}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
                   autoComplete="current-password"
                   required
                   disabled={readOnly}
@@ -334,7 +400,7 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
                     type="password"
                     name="newPassword"
                     value={passwordForm.newPassword}
-                    onChange={updatePasswordField}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
                     autoComplete="new-password"
                     minLength={8}
                     required
@@ -347,7 +413,7 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
                     type="password"
                     name="confirmPassword"
                     value={passwordForm.confirmPassword}
-                    onChange={updatePasswordField}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
                     autoComplete="new-password"
                     minLength={8}
                     required
@@ -467,6 +533,47 @@ export default function AccountPage({ user, sponsors = [], points = 0, onProfile
                   </tbody>
                 </table>
               </div>
+            )}
+          </section>}
+
+          {isDriver && !readOnly && <section
+            id="notifications-panel"
+            role="tabpanel"
+            aria-labelledby="notifications-tab"
+            hidden={activeTab !== 'notifications'}
+            className="edit-account-form__group notification-preferences"
+          >
+            <h2>Notification preferences</h2>
+            <p className="notification-preferences__intro">Choose which updates you want to receive.</p>
+            {notificationLoading ? <p>Loading notification preferences...</p> : (
+              <form className="notification-preferences__form" onSubmit={saveNotificationPreferences}>
+                <label className="notification-preferences__toggle">
+                  <span>
+                    <strong>Order placed alerts</strong>
+                    <small>Notify me when an order is placed.</small>
+                  </span>
+                  <input type="checkbox" name="orderAlerts" checked={notificationPreferences.orderAlerts} onChange={updateNotificationPreference} />
+                </label>
+                <label className="notification-preferences__toggle">
+                  <span>
+                    <strong>Sponsor alerts</strong>
+                    <small>Suspensions and important sponsor messages.</small>
+                  </span>
+                  <input type="checkbox" name="sponsorAlerts" checked={notificationPreferences.sponsorAlerts} onChange={updateNotificationPreference} />
+                </label>
+                <label className="notification-preferences__toggle">
+                  <span>
+                    <strong>Point alerts</strong>
+                    <small>Points added or removed from my balance.</small>
+                  </span>
+                  <input type="checkbox" name="pointAlerts" checked={notificationPreferences.pointAlerts} onChange={updateNotificationPreference} />
+                </label>
+                {notificationError && <p className="password-change__message password-change__message--error" role="alert">{notificationError}</p>}
+                {notificationMessage && <p className="password-change__message password-change__message--success" role="status">{notificationMessage}</p>}
+                <button className="edit-account-form__submit" type="submit" disabled={notificationSaving}>
+                  {notificationSaving ? 'Saving preferences...' : 'Save notification preferences'}
+                </button>
+              </form>
             )}
           </section>}
 
