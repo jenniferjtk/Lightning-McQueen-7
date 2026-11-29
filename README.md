@@ -4,8 +4,9 @@ Team 07's driver rewards app (CPSC 4910). Drivers apply to sponsor programs and
 earn points for good driving; sponsors review applications and manage point
 rules; admins manage driver accounts.
 
-Sponsors and admins can use Reports to view the Sponsor Report's Driver Point
-Tracking with driver and date-range filters, and download the results as CSV.
+Sponsors use Reports for the Audit Log and Driver Point Report. Admins use the
+same Reports page for sales, sponsor invoices, and audit events, with the
+filters and CSV exports available for each report.
 
 Live at https://pqo7vj4gc4.execute-api.us-east-2.amazonaws.com/
 
@@ -71,25 +72,15 @@ them on save. GitHub Actions runs the suite and the build on every push to
 
 ## Database
 
-Run the files in `backend/db/migrations/` against the database, in order:
-`002_driver_applications.sql`, `003_sponsor_id_on_users.sql`,
-`pt_management.sql`, `004_sessions_table.sql`, and
-`005_point_change_reports.sql`, and `006_audit_events.sql`. The sessions table
-is required on AWS, where
-logins are stored in MySQL instead of memory. The point-change reports table
-stores driver and sponsor reports for administrator review. The `audit_events`
-table records password changes and login attempts for the sponsor Audit Log
-report; application decisions are read from `driver_applications`, and point
-changes from `point_audit_log`.
-`005_point_change_reports.sql`, `006_shipping_address_and_catalog_stock.sql`,
-`007_orders.sql`, `008_driver_notifications.sql`,
-`010_sponsor_driver_removals.sql`, and `011_user_phone.sql` (the optional
-phone number on the Account page).
-The sessions table is required on AWS, where
-logins are stored in MySQL instead of memory. The point-change reports table
-stores driver and sponsor reports for administrator review. The orders table
-holds catalog redemptions; a driver's balance with a sponsor is the points
-that sponsor awarded minus their orders with it that aren't canceled.
+Apply the required files in `backend/db/migrations/` to the database before
+deploying code that depends on them. The sessions table is required on AWS,
+where logins are stored in MySQL instead of memory. The point-change reports
+table stores driver and sponsor reports for administrator review. The
+`audit_events` table records password changes and login attempts; application
+decisions are read from `driver_applications`, and point changes from
+`point_audit_log`. The orders table holds catalog redemptions; a driver's
+balance with a sponsor is the points that sponsor awarded minus their orders
+with it that aren't canceled.
 
 `backend/db/seeds/sponsor_review_test_data.sql` adds a test sponsor and a test
 driver; see the comments at the top of that file for the logins.

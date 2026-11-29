@@ -161,10 +161,10 @@ export default function AdminHomePage({ user, onPageChange, onPreviewRole }) {
           <button type="button" onClick={() => onPageChange('drivers')}>Open User management</button>
         </article>
         <article className="admin-action-card">
-          <p className="admin-action-card__label">Sales reporting</p>
-          <h2>Admin Reports</h2>
-          <p>Review sales by sponsor or driver with date filters and summary or detailed views.</p>
-          <button type="button" onClick={() => onPageChange('admin-reports')}>Open Admin Reports</button>
+          <p className="admin-action-card__label">Reporting</p>
+          <h2>Reports</h2>
+          <p>Review sales, sponsor invoices, and audit events with date filters and exportable results.</p>
+          <button type="button" onClick={() => onPageChange('reports')}>Open Reports</button>
         </article>
       </section>
       <PointChangeReports />

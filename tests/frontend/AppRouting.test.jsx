@@ -181,33 +181,41 @@ it('routes sponsors directly to the driver orders page', async () => {
   expect(await screen.findByRole('heading', { level: 1, name: 'Driver orders.' })).toBeInTheDocument();
 });
 
-it('shows the reports page and navigation link for admins', async () => {
+it('shows one admin Reports page with admin-specific report choices', async () => {
   renderAs('admin', '/reports');
-  expect(await screen.findByRole('heading', { name: 'Audit Log' })).toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: 'Sponsor Report' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Reports' })).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Choose a report' }), {
-    target: { value: 'sponsor-points' },
-  });
-  expect(await screen.findByRole('heading', { name: 'Sponsor Report' })).toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: 'Audit Log' })).not.toBeInTheDocument();
-});
-
-it('routes administrators to Admin Reports', async () => {
-  renderAs('admin', '/admin/reports');
-  expect(await screen.findByRole('heading', { name: 'Admin Reports' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Reports' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Sales Reports' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Admin Reports' })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Reports' })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Admin Reports' })).not.toBeInTheDocument();
+  const reportSelect = screen.getByRole('combobox', { name: 'Choose a report' });
+  expect(within(reportSelect).getByRole('option', { name: 'Sponsor Invoice' })).toBeInTheDocument();
+  expect(within(reportSelect).getByRole('option', { name: 'Audit Log' })).toBeInTheDocument();
+  expect(within(reportSelect).queryByRole('option', { name: 'Driver Point Report' })).not.toBeInTheDocument();
+
+  fireEvent.change(reportSelect, {
+    target: { value: 'sponsor-billing' },
+  });
+  expect(await screen.findByRole('heading', { name: 'Sponsor Invoice' })).toBeInTheDocument();
+
+  fireEvent.change(reportSelect, {
+    target: { value: 'audit-log' },
+  });
+  expect(await screen.findByRole('heading', { name: 'Audit Log' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Audit log sponsor' })).toBeInTheDocument();
 });
 
-it('keeps non-admins out of Admin Reports', async () => {
+it('routes the legacy admin reports URL to the role-appropriate Reports page', async () => {
   renderAs('sponsor', '/admin/reports');
-  expect(await screen.findByRole('heading', { name: 'Point transaction backlog' })).toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: 'Admin Reports' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Reports' })).toBeInTheDocument();
+  const reportSelect = screen.getByRole('combobox', { name: 'Choose a report' });
+  expect(within(reportSelect).getByRole('option', { name: 'Audit Log' })).toBeInTheDocument();
+  expect(within(reportSelect).queryByRole('option', { name: 'Sponsor Invoice' })).not.toBeInTheDocument();
+  await waitFor(() => expect(window.location.pathname).toBe('/reports'));
 });
 
 it('shows the reports page and navigation link for sponsors', async () => {
   renderAs('sponsor', '/reports');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Reports' })).toBeInTheDocument();
   expect(await screen.findByRole('heading', { name: 'Audit Log' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Sponsor Report' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Reports' })).toBeInTheDocument();
