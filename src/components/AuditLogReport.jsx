@@ -47,7 +47,6 @@ const columnsByCategory = {
     { label: 'Sponsor', value: (entry) => entry.sponsorName || '—' },
     { label: 'Driver', value: (entry) => entry.driverName || '—' },
     { label: 'Status', value: (entry) => (entry.status === 'approved' ? 'Accepted' : entry.status === 'rejected' ? 'Rejected' : entry.status || '—') },
-    { label: 'Reason', value: (entry) => entry.reason || '—' },
   ],
   point_change: [
     { label: 'Date', value: (entry) => formatDate(entry.date) },

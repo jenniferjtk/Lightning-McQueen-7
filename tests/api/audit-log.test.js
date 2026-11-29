@@ -13,7 +13,7 @@ const entries = [{
   driverId: '1',
   status: 'rejected',
   points: null,
-  reason: 'Incomplete application',
+  reason: null,
   username: null,
   changeType: null,
   success: null,
@@ -63,7 +63,7 @@ describe('sponsor audit log report', () => {
     expect(response.body.entries).toEqual([{ ...entries[0], driverId: 1 }]);
     const [query, params] = db.execute.mock.calls.find(([sql]) => sql.includes('FROM driver_applications a'));
     expect(query).toContain("SELECT 'driver_application' AS category, a.decided_at AS occurred_at, a.sponsor_id");
-    expect(query).toContain('NULL AS points, a.decision_reason AS reason');
+    expect(query).toContain('NULL AS points, NULL AS reason');
     expect(query).toContain('FROM driver_applications a');
     expect(query).not.toContain("WHERE e.category IN ('driver_application'");
     expect(query).toContain("events.category = 'driver_application' AND events.sponsor_id = ?");

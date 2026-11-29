@@ -22,7 +22,6 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
   const [filter, setFilter] = useState('all');
   const [decidingId, setDecidingId] = useState(null);
   const [decideError, setDecideError] = useState('');
-  const [decisionIntent, setDecisionIntent] = useState(null);
 
   useEffect(() => {
     if (preview) {
@@ -48,7 +47,7 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
     }
   }, [applications, loading, loadError, onPendingCountChange, preview]);
 
-  const decide = async (applicationId, decision, reason) => {
+  const decide = async (applicationId, decision) => {
     if (preview) return;
     setDecidingId(applicationId);
     setDecideError('');
@@ -56,21 +55,15 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
       const response = await fetch(`/api/applications/${applicationId}/decide`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision, reason }),
+        body: JSON.stringify({ decision }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Something went wrong.');
       setApplications((current) => current.map((application) => (
         application.application_id === applicationId
-          ? {
-            ...application,
-            status: data.status,
-            decision_reason: data.decision_reason,
-            decided_at: new Date().toISOString(),
-          }
+          ? { ...application, status: data.status, decided_at: new Date().toISOString() }
           : application
       )));
-      setDecisionIntent(null);
     } catch (error) {
       setDecideError(error.message);
     } finally {
@@ -140,47 +133,22 @@ export default function SponsorApplicationsPage({ user, onPendingCountChange, pr
                     <td>
                       {application.status === 'pending' && (
                         <div className="applications-table__actions">
-                          {!preview && decisionIntent?.applicationId !== application.application_id && (
-                            <>
-                              <button
-                                type="button"
-                                className="applications-table__decide applications-table__decide--approve"
-                                disabled={decidingId === application.application_id}
-                                onClick={() => setDecisionIntent({ applicationId: application.application_id, decision: 'approved', reason: '' })}
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                className="applications-table__decide applications-table__decide--reject"
-                                disabled={decidingId === application.application_id}
-                                onClick={() => setDecisionIntent({ applicationId: application.application_id, decision: 'rejected', reason: '' })}
-                              >
-                                Reject
-                              </button>
-                            </>
-                          )}
-                          {!preview && decisionIntent?.applicationId === application.application_id && (
-                            <div className="applications-table__decision">
-                              <label>
-                                Decision reason (optional)
-                                <textarea
-                                  value={decisionIntent.reason}
-                                  maxLength={500}
-                                  rows={2}
-                                  onChange={(event) => setDecisionIntent((current) => ({ ...current, reason: event.target.value }))}
-                                />
-                              </label>
-                              <button
-                                type="button"
-                                disabled={decidingId === application.application_id}
-                                onClick={() => decide(application.application_id, decisionIntent.decision, decisionIntent.reason)}
-                              >
-                                {decidingId === application.application_id ? 'Saving...' : `Confirm ${decisionIntent.decision === 'approved' ? 'approval' : 'rejection'}`}
-                              </button>
-                              <button type="button" onClick={() => setDecisionIntent(null)}>Cancel</button>
-                            </div>
-                          )}
+                          {!preview && <button
+                            type="button"
+                            className="applications-table__decide applications-table__decide--approve"
+                            disabled={decidingId === application.application_id}
+                            onClick={() => decide(application.application_id, 'approved')}
+                          >
+                            Approve
+                          </button>}
+                          {!preview && <button
+                            type="button"
+                            className="applications-table__decide applications-table__decide--reject"
+                            disabled={decidingId === application.application_id}
+                            onClick={() => decide(application.application_id, 'rejected')}
+                          >
+                            Reject
+                          </button>}
                         </div>
                       )}
                     </td>

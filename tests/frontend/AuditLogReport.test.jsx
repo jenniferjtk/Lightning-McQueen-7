@@ -25,7 +25,6 @@ it('filters audit events by category and date range', async () => {
     driverId: 1,
     status: 'rejected',
     points: null,
-    reason: 'Incomplete application',
   }];
   const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ entries }) }));
   vi.stubGlobal('fetch', fetchMock);
@@ -34,8 +33,7 @@ it('filters audit events by category and date range', async () => {
   expect(await screen.findByText('Rejected')).toBeInTheDocument();
   expect(screen.getByText('Dana Driver')).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
-  expect(screen.getByRole('columnheader', { name: 'Reason' })).toBeInTheDocument();
-  expect(screen.getByText('Incomplete application')).toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: 'Reason' })).not.toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'All categories' })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('combobox', { name: 'Audit log category' }), {
     target: { value: 'driver_application' },

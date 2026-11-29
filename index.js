@@ -1359,15 +1359,8 @@ app.patch('/api/applications/:applicationId/withdraw', requireRole('driver'), as
 
 app.patch('/api/applications/:applicationId/decide', requireRole('sponsor'), async (req, res) => {
   const { decision } = req.body || {};
-  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
   if (!['approved', 'rejected'].includes(decision)) {
     return res.status(400).json({ message: 'Decision must be "approved" or "rejected".' });
-  }
-  if (req.body?.reason !== undefined && typeof req.body.reason !== 'string') {
-    return res.status(400).json({ message: 'Decision reason must be text.' });
-  }
-  if (reason.length > 500) {
-    return res.status(400).json({ message: 'Decision reasons must be 500 characters or fewer.' });
   }
 
   try {
@@ -1386,8 +1379,8 @@ app.patch('/api/applications/:applicationId/decide', requireRole('sponsor'), asy
     // status = 'pending' in the WHERE guards against a withdraw or second
     // decision landing between the SELECT above and this UPDATE.
     const [result] = await pool.execute(
-      "UPDATE driver_applications SET status = ?, decision_reason = ?, decided_at = NOW() WHERE application_id = ? AND status = 'pending'",
-      [decision, reason || null, req.params.applicationId],
+      "UPDATE driver_applications SET status = ?, decided_at = NOW() WHERE application_id = ? AND status = 'pending'",
+      [decision, req.params.applicationId],
     );
     if (result.affectedRows === 0) return res.status(409).json({ message: 'Application is no longer pending.' });
     if (decision === 'approved') {
@@ -1397,11 +1390,7 @@ app.patch('/api/applications/:applicationId/decide', requireRole('sponsor'), asy
         [rows[0].driver_user_id, rows[0].sponsor_id],
       );
     }
-    return res.json({
-      application_id: Number(req.params.applicationId),
-      status: decision,
-      decision_reason: reason || null,
-    });
+    return res.json({ application_id: Number(req.params.applicationId), status: decision });
   } catch (error) {
     console.error('Application decision failed:', error.message);
     return res.status(500).json({ message: 'Unable to save your decision.' });
@@ -2016,7 +2005,7 @@ app.get('/api/reports/audit-log', requireRole('admin', 'sponsor'), async (req, r
        FROM (
          SELECT 'driver_application' AS category, a.decided_at AS occurred_at, a.sponsor_id,
                 NULL AS sponsorUserName, a.driver_user_id AS driver_id, a.status,
-                NULL AS points, a.decision_reason AS reason,
+                NULL AS points, NULL AS reason,
                 NULL AS username, NULL AS change_type, NULL AS success
          FROM driver_applications a
          WHERE a.status IN ('approved', 'rejected') AND a.decided_at IS NOT NULL

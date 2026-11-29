@@ -78,11 +78,9 @@ where logins are stored in MySQL instead of memory. The point-change reports
 table stores driver and sponsor reports for administrator review. The
 `audit_events` table records password changes and login attempts; application
 decisions are read from `driver_applications`, and point changes from
-`point_audit_log`. Apply
-`012_driver_application_decision_reason.sql` to store application decision
-notes shown in the Audit Log report. The orders table holds catalog
-redemptions; a driver's balance with a sponsor is the points that sponsor
-awarded minus their orders with it that aren't canceled.
+`point_audit_log`. The orders table holds catalog redemptions; a driver's
+balance with a sponsor is the points that sponsor awarded minus their orders
+with it that aren't canceled.
 
 `backend/db/seeds/sponsor_review_test_data.sql` adds a test sponsor and a test
 driver; see the comments at the top of that file for the logins.

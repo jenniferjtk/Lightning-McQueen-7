@@ -73,7 +73,7 @@ describe('sponsor decisions', () => {
     ]);
 
     await agent.patch('/api/applications/5/decide')
-      .send({ decision: 'approved', reason: 'Reviewed application' })
+      .send({ decision: 'approved' })
       .expect(403);
   });
 
@@ -85,7 +85,7 @@ describe('sponsor decisions', () => {
     ]);
 
     await agent.patch('/api/applications/5/decide')
-      .send({ decision: 'approved', reason: 'Reviewed application' })
+      .send({ decision: 'approved' })
       .expect(409);
   });
 
@@ -99,14 +99,13 @@ describe('sponsor decisions', () => {
     ]);
 
     const res = await agent.patch('/api/applications/5/decide')
-      .send({ decision: 'approved', reason: 'Strong safety record' })
+      .send({ decision: 'approved' })
       .expect(200);
 
-    expect(res.body).toEqual({ application_id: 5, status: 'approved', decision_reason: 'Strong safety record' });
+    expect(res.body).toEqual({ application_id: 5, status: 'approved' });
     expect(db.execute).toHaveBeenCalledWith(expect.stringContaining("'application_approved'"), [users.driver.user_id, 10]);
     const [query, params] = db.execute.mock.calls.find(([sql]) => sql.includes('UPDATE driver_applications'));
     expect(query).toContain('decided_at = NOW()');
-    expect(query).toContain('decision_reason = ?');
-    expect(params).toEqual(['approved', 'Strong safety record', '5']);
+    expect(params).toEqual(['approved', '5']);
   });
 });
