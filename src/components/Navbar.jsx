@@ -14,7 +14,6 @@ const ADMIN_LINKS = [
   { label: 'Users', value: 'drivers' },
   { label: 'Point Management', value: 'points' },
   { label: 'Reports', value: 'reports' },
-  { label: 'Sponsors', value: 'sponsors' },
   { label: 'About Page', value: 'about' },
 ];
 

@@ -186,6 +186,7 @@ it('shows one admin Reports page with admin-specific report choices', async () =
   expect(await screen.findByRole('heading', { level: 1, name: 'Reports' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Sales Reports' })).toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: 'Reports' })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Sponsors' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Admin Reports' })).not.toBeInTheDocument();
   const reportSelect = screen.getByRole('combobox', { name: 'Choose a report' });
   expect(within(reportSelect).getByRole('option', { name: 'Sponsor Invoice' })).toBeInTheDocument();
