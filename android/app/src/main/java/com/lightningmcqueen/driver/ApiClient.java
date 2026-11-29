@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -81,6 +82,10 @@ public final class ApiClient {
         request("PUT", path, body, callback);
     }
 
+    public void patch(String path, JSONObject body, Callback callback) {
+        request("PATCH", path, body, callback);
+    }
+
     /** Forgets the session cookie, so the next request is signed out. */
     public void clearSession() {
         CookieHandler handler = CookieHandler.getDefault();
@@ -120,11 +125,15 @@ public final class ApiClient {
         });
     }
 
-    // Error pages (an HTML 404, an empty 204) become an empty object, so
-    // callers only ever deal with JSON.
-    private static JSONObject parseObject(String text) {
+    // Error pages (an HTML 404, an empty 204) become an empty object, and a
+    // top-level list (GET /api/sponsors, /api/applications) arrives as
+    // {"items": [...]}, so callers only ever deal with a JSON object.
+    static JSONObject parseObject(String text) {
+        String trimmed = text.trim();
         try {
-            return text.trim().startsWith("{") ? new JSONObject(text) : new JSONObject();
+            if (trimmed.startsWith("{")) return new JSONObject(trimmed);
+            if (trimmed.startsWith("[")) return new JSONObject().put("items", new JSONArray(trimmed));
+            return new JSONObject();
         } catch (JSONException exception) {
             return new JSONObject();
         }

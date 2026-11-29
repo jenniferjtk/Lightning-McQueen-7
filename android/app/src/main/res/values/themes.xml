@@ -82,6 +82,21 @@
         <item name="android:padding">12dp</item>
     </style>
 
+    <!-- A bottom navigation tab: full 48dp target, text only. -->
+    <style name="NavTab">
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:paddingStart">2dp</item>
+        <item name="android:paddingEnd">2dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">#B9C2CC</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
     <style name="Input">
         <item name="android:background">@drawable/input</item>
         <item name="android:minHeight">@dimen/touch_target</item>

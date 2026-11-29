@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bottom navigation for the main driver screens, within thumb reach on a
+     phone (Mobile interface stories: compact navigation, one-handed use). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bottom_nav"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/asphalt"
+    android:orientation="horizontal"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
+
+    <TextView
+        android:id="@+id/tab_home"
+        style="@style/NavTab"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="@string/tab_home" />
+
+    <TextView
+        android:id="@+id/tab_sponsors"
+        style="@style/NavTab"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="@string/tab_sponsors" />
+
+    <TextView
+        android:id="@+id/tab_orders"
+        style="@style/NavTab"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="@string/tab_orders" />
+
+    <TextView
+        android:id="@+id/tab_alerts"
+        style="@style/NavTab"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="@string/tab_alerts" />
+
+    <TextView
+        android:id="@+id/tab_account"
+        style="@style/NavTab"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="@string/tab_account" />
+</LinearLayout>

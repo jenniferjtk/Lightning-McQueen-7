@@ -29,7 +29,8 @@ public class OrdersActivity extends SignedInActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_orders);
-        setUpHeader(getString(R.string.my_orders), true);
+        setUpHeader(getString(R.string.my_orders), false);
+        setUpBottomNav(Tab.ORDERS);
         notice = findViewById(R.id.notice);
         error = findViewById(R.id.error);
         status = findViewById(R.id.status);
@@ -42,6 +43,7 @@ public class OrdersActivity extends SignedInActivity {
     protected void onResume() {
         super.onResume();
         load();
+        refreshAlertCount();
     }
 
     private void load() {
