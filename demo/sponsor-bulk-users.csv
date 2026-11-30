@@ -1,0 +1,4 @@
+email,first_name,last_name,role,password
+nora.driver@example.com,Nora,Driver,driver,DemoPass123
+owen.driver@example.com,Owen,Driver,driver,DemoPass123
+tess.sponsor@example.com,Tess,Sponsor,sponsor,DemoPass123
