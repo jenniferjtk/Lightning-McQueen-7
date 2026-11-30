@@ -18,11 +18,18 @@ Live at https://pqo7vj4gc4.execute-api.us-east-2.amazonaws.com/
 - `lambda.js` — wraps the Express app for AWS Lambda.
 - `frontend.js` — serves the built React app (`dist/`) from Lambda.
 - `serverless.yml` — the AWS deployment (one stack for API + frontend).
-- `backend/db/migrations/` and `backend/db/seeds/` — SQL for the MySQL database.
+- `backend/db/schema.sql` — the complete database structure, for creating
+  the database from scratch.
+- `backend/db/migrations/` and `backend/db/seeds/` — the step-by-step changes
+  that built the database, and sample data.
+- `android/` — the native Android driver app (see `android/README.md`).
+- `demo/` — sample files for demoing bulk loading.
+- `.github/workflows/test.yml` — runs the tests and deploys to AWS.
 
 ## Setup
 
-Create a `.env` file in the repo root (it is gitignored):
+Create a `.env` file in the repo root (it is gitignored). Copy
+`.env.example` and fill in the values:
 
 ```
 DB_HOST='host name'
@@ -72,6 +79,31 @@ them on save. GitHub Actions runs the suite and the build on every push to
 
 ## Database
 
+### Recreate the database from scratch
+
+1. Create an empty MySQL 8 database (on Amazon RDS for the deployed site) and
+   put its connection details in `.env`.
+2. Run `backend/db/schema.sql` against it. It creates all 15 tables, keys,
+   and indexes in the right order. It was generated from the live database
+   after every migration below was applied, so the migrations don't need to
+   be run on a new database.
+3. Load the seed data from `backend/db/seeds/`, in this order:
+   `about_page.sql` (the About page's sprint list) and `sponsors.sql` (the two
+   starter sponsors), then optionally `sponsor_review_test_data.sql`,
+   `catalog_demo_data.sql`, and `point_history_demo_data.sql` for test
+   accounts and demo data. Every seed is safe to run again.
+4. Create the first admin: register on the website, then in a SQL client run
+   `UPDATE users SET role = 'admin' WHERE email = 'you@example.com';`.
+
+For example, with the MySQL command-line client:
+
+```bash
+mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < backend/db/schema.sql
+mysql -h "$DB_HOST" -u "$DB_USER" -p "$DB_NAME" < backend/db/seeds/about_page.sql
+```
+
+### Migrations
+
 Apply the required files in `backend/db/migrations/` to the database before
 deploying code that depends on them. The sessions table is required on AWS,
 where logins are stored in MySQL instead of memory. The point-change reports
@@ -113,3 +145,10 @@ set -a && source .env && set +a && npm run deploy
 This builds the frontend and deploys the API (`/api/*`) and the frontend
 (everything else) as the `lightning-mcqueen-app` stack in `us-east-2`. The URL
 stays the same across deploys.
+
+All of the code that runs on AWS is in this repository. The stack's two
+Lambda functions (`lightning-mcqueen-app-dev-api` and
+`lightning-mcqueen-app-dev-frontend`) are built from `index.js`, `lambda.js`,
+`frontend.js`, and the React build each time `serverless deploy` runs, and the
+API Gateway routes, environment variables, and deployment bucket name are all
+defined in `serverless.yml`. Nothing is edited directly in the AWS console.

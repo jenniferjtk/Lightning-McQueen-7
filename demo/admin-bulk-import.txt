@@ -1,0 +1,5 @@
+O|Demo Freight Co
+S|Demo Freight Co|Sofia|Sponsor|sofia.sponsor@example.com|||DemoPass123
+D|Demo Freight Co|Marcus|Driver|marcus.driver@example.com|500|Welcome bonus|DemoPass123
+D|Demo Freight Co|Priya|Driver|priya.driver@example.com|250|Welcome bonus|DemoPass123
+D|Demo Freight Co|Leo|Driver|leo.driver@example.com|||DemoPass123
